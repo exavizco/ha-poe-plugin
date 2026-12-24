@@ -351,3 +351,41 @@ async def test_action_on_a_port_missing_from_the_poll_is_refused(hass, local, se
     # Positive control: a port that still reads is switched.
     await action(hass, service, entity_id="switch.onboard_port3")
     assert hw.calls
+
+
+@pytest.mark.parametrize(("total", "first_addon"), [(16, 8), (12, 4)])
+@pytest.mark.parametrize(
+    "service",
+    ["turn_on_port", "turn_off_port", "toggle_port", "control_port", "reset_port"],
+)
+async def test_action_on_a_cruisers_addon_port_is_refused(hass, service, total, first_addon):
+    """An add-on port's action must not reach a built-in port."""
+    hw = Hardware()
+    ports = [f"poe{i}" for i in range(total)]
+    stack, reader = patch_local_board(onboard_ports=ports)
+    reader.return_value = {
+        name: {**PORT_STATUS["poe2"], "connected_device": None} for name in ports
+    }
+    with stack, \
+         patch.object(ExavizPoEPortSwitch, "_send_esp32_command", side_effect=hw.send), \
+         patch.object(ExavizPoEPortSwitch, "_run_ip_link", side_effect=hw.link), \
+         patch("custom_components.exaviz.button.RESET_POWER_OFF_SECONDS", 0):
+        entry = MockConfigEntry(
+            domain=DOMAIN, data={}, unique_id="exaviz_cruiser", entry_id="with_addon"
+        )
+        entry.add_to_hass(hass)
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        for port in range(first_addon, total):
+            assert hass.states.get(f"switch.onboard_port{port}").state == "unavailable"
+            assert hass.states.get(f"button.onboard_port{port}_reset").state == "unavailable"
+            # Its readings stay.
+            assert hass.states.get(f"sensor.onboard_port{port}_current").state == "4.5"
+        with pytest.raises(HomeAssistantError, match="is unavailable"):
+            await action(hass, service, entity_id=f"switch.onboard_port{first_addon}")
+        assert hw.calls == []
+        # Positive control: the last built-in port is still switched.
+        await action(hass, service, entity_id=f"switch.onboard_port{first_addon - 1}")
+        assert hw.calls
+        await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()

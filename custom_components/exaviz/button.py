@@ -143,10 +143,9 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
     def available(self) -> bool:
         """Unavailable on a read-only remote pairing and on add-on boards.
 
-        Add-on boards are unavailable for the same reason as their switches:
-        the kernel driver has no /proc/pse write interface.
+        Add-on boards are unavailable for the same reasons as their switches.
         """
-        if self._poe_set.startswith("addon_") or not self.coordinator.can_control:
+        if self._is_addon_board or not self.coordinator.can_control:
             return False
         return super().available
 
@@ -171,9 +170,11 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
         if connected_device:
             attrs["device_name"] = connected_device.get("name")
             attrs["device_type"] = connected_device.get("device_type")
-        if self._poe_set.startswith("addon_"):
+        if self._is_addon_board:
             attrs["control_note"] = (
-                "Reset not supported "
+                "Reset not supported on the Cruiser's add-on board yet"
+                if self._is_cruiser_addon_port
+                else "Reset not supported "
                 "(kernel driver lacks /proc/pse write interface)"
             )
             attrs["control_available"] = False
@@ -186,6 +187,7 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
         on /dev/pse, plus ip link down/up for the network. Add-on board ports
         are unavailable (see `available`).
         """
+        self._refuse_cruiser_addon_port()
         _LOGGER.info(
             "Resetting (power cycling) PoE port %s:%d",
             self._poe_set, self._port_number,
@@ -194,7 +196,7 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
             # The board runs the whole power cycle itself.
             await self.coordinator.async_port_action(self._port_number, "reset")
             return
-        if self._poe_set.startswith("addon_"):
+        if self._is_addon_board:
             raise HomeAssistantError(
                 f"Reset is not supported on add-on board port {self._poe_set}:{self._port_number}"
             )

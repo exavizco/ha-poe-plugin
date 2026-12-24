@@ -7,6 +7,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -14,6 +15,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import ExavizDataUpdateCoordinator
+from .utils import first_addon_port
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -112,6 +114,26 @@ class ExavizPoEBaseEntity(CoordinatorEntity):
             and port_data is not None
             and not port_data.get("stale", False)
         )
+
+    @property
+    def _is_cruiser_addon_port(self) -> bool:
+        """A port of a Cruiser's add-on board, which is part of the onboard set."""
+        return self._poe_set == "onboard" and self._port_number >= first_addon_port(
+            self.coordinator.onboard_ports
+        )
+
+    @property
+    def _is_addon_board(self) -> bool:
+        """An add-on board port, on any board. These can be read, not controlled."""
+        return self._poe_set.startswith("addon_") or self._is_cruiser_addon_port
+
+    def _refuse_cruiser_addon_port(self) -> None:
+        """Raise for a port of a Cruiser's add-on board, before anything is sent."""
+        if self._is_cruiser_addon_port:
+            raise HomeAssistantError(
+                f"Port poe{self._port_number} is on the add-on board, "
+                "which cannot be controlled yet"
+            )
 
     def _get_port_data(self) -> dict[str, Any] | None:
         """Get port data from coordinator."""

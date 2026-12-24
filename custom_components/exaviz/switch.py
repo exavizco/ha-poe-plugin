@@ -16,7 +16,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .entity import ExavizPoEBaseEntity, async_setup_port_entities
 from .coordinator import ExavizDataUpdateCoordinator
-from .utils import sudo_argv
+from .utils import esp32_port, sudo_argv
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -289,16 +289,12 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
         return port_data.get("enabled", False)
 
     @property
-    def _is_addon_board(self) -> bool:
-        """Check if this is an add-on board port (addon_0/addon_1)."""
-        return self._poe_set.startswith("addon_")
-
-    @property
     def available(self) -> bool:
         """Return if entity is available.
         
         Add-on board switches are disabled until kernel driver supports
-        /proc/pse write interface.
+        /proc/pse write interface, and on a Cruiser until the add-on ports'
+        place on the PoE controllers is verified.
         """
         if self._is_addon_board or not self.coordinator.can_control:
             return False
@@ -328,7 +324,9 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
 
         if self._is_addon_board:
             attrs["control_note"] = (
-                "Enable/Disable not supported "
+                "Enable/Disable not supported on the Cruiser's add-on board yet"
+                if self._is_cruiser_addon_port
+                else "Enable/Disable not supported "
                 "(kernel driver lacks /proc/pse write interface)"
             )
             attrs["control_available"] = False
@@ -441,12 +439,15 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
     def _linux_port_to_esp32(linux_port: int) -> tuple[int, int]:
         """Convert Linux poeX number to ESP32 (pse_num, port_num).
 
-        Linux poe0-3 → PSE 1 ports 0-3 (left side of Cruiser board)
-        Linux poe4-7 → PSE 0 ports 0-3 (right side of Cruiser board)
+        Raises HomeAssistantError for a port outside the map (a Cruiser's
+        add-on board), so a command never goes to another port.
         """
-        pse_num = 1 if linux_port < 4 else 0
-        pse_port = linux_port % 4
-        return pse_num, pse_port
+        target = esp32_port(linux_port)
+        if target is None:
+            raise HomeAssistantError(
+                f"Port poe{linux_port} is on the add-on board, which cannot be controlled yet"
+            )
+        return target
 
     @staticmethod
     async def _send_esp32_command(command: str) -> bool:
@@ -623,6 +624,7 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn on the PoE port."""
+        self._refuse_cruiser_addon_port()
         if self.coordinator.remote is not None:
             await self.coordinator.async_port_action(self._port_number, "enable")
             return
@@ -642,6 +644,7 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn off the PoE port."""
+        self._refuse_cruiser_addon_port()
         if self.coordinator.remote is not None:
             await self.coordinator.async_port_action(self._port_number, "disable")
             return
