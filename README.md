@@ -162,11 +162,10 @@ that runs Home Assistant does not need the Exaviz packages.
 **Good to know**
 
 - The integration talks to the board over HTTPS only and checks the board's certificate on every
-  connection, before it sends anything. A board with a certificate from a public certificate
-  authority may renew it with the same key. A board with a self-signed certificate may also get a
-  new certificate with the same key and keeps working.
-  Any other change, such as Regenerate or a new upload on the board, makes Home Assistant ask you
-  to pair again, and it shows the new fingerprint first.
+  connection, before it sends anything. A renewed or re-issued certificate with the same key keeps
+  working, and you do not need to pair again. A change that gives the board a new key, such as
+  Regenerate or an uploaded certificate with a different key, makes Home Assistant ask you to pair
+  with the board again. You then compare the new fingerprint and enter a new code.
 - With **Read only**, the port switches and reset buttons are unavailable.
 - A board added this way also gets a **Zigbee Radio** sensor (`sensor.zigbee_radio`): on, off,
   starting or failed, read from the board on every poll. It is unavailable when the radio service
