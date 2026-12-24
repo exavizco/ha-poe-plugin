@@ -70,7 +70,7 @@
       },
       "reconfigure": {
         "title": "Het adres van het board wijzigen",
-        "description": "Voer het nieuwe IP-adres of de nieuwe hostnaam van het board in. Als het certificaat is gewijzigd, vergelijkt u de nieuwe vingerafdruk en koppelt u opnieuw.",
+        "description": "Voer het nieuwe IP-adres of de nieuwe hostnaam van het board in. Home Assistant kan u dan vragen de vingerafdruk te vergelijken en opnieuw te koppelen.",
         "data": {
           "host": "Adres",
           "port": "HTTPS-poort"

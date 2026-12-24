@@ -70,7 +70,7 @@
       },
       "reconfigure": {
         "title": "보드 주소 변경",
-        "description": "보드의 새 IP 주소 또는 호스트 이름을 입력하세요. 인증서가 변경된 경우 새 지문을 비교하고 다시 페어링하게 됩니다.",
+        "description": "보드의 새 IP 주소 또는 호스트 이름을 입력하세요. 그러면 Home Assistant가 지문을 비교하고 다시 페어링하도록 요청할 수 있습니다.",
         "data": {
           "host": "주소",
           "port": "HTTPS 포트"

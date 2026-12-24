@@ -70,7 +70,7 @@
       },
       "reconfigure": {
         "title": "Change the board's address",
-        "description": "Enter the board's new IP address or host name. If its certificate changed, you will compare the new fingerprint and pair again.",
+        "description": "Enter the board's new IP address or host name. Home Assistant may then ask you to compare the fingerprint and pair again.",
         "data": {
           "host": "Address",
           "port": "HTTPS port"

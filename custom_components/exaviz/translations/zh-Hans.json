@@ -70,7 +70,7 @@
       },
       "reconfigure": {
         "title": "更改板卡的地址",
-        "description": "请输入板卡的新 IP 地址或主机名。如果其证书已更改，您需要比较新的指纹并重新配对。",
+        "description": "请输入板卡的新 IP 地址或主机名。之后 Home Assistant 可能会要求您比较指纹并重新配对。",
         "data": {
           "host": "地址",
           "port": "HTTPS 端口"

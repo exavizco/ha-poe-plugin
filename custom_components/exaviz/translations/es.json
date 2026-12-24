@@ -70,7 +70,7 @@
       },
       "reconfigure": {
         "title": "Cambiar la dirección de la placa",
-        "description": "Introduzca la nueva dirección IP o el nuevo nombre de host de la placa. Si su certificado cambió, comparará la nueva huella digital y volverá a emparejar.",
+        "description": "Introduzca la nueva dirección IP o el nuevo nombre de host de la placa. Es posible que Home Assistant le pida entonces comparar la huella digital y volver a emparejar.",
         "data": {
           "host": "Dirección",
           "port": "Puerto HTTPS"
