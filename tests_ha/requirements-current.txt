@@ -1,3 +1,6 @@
 # Real-HA test harness, current Home Assistant (2026.10.1, Python 3.14).
 # Run: pytest -c tests_ha/pytest.ini --rootdir .
 pytest-homeassistant-custom-component==0.13.372
+# The version Home Assistant 2026.10.1 pins. The harness patches a function that
+# later releases removed, and does not pin habluetooth itself.
+habluetooth==7.1.2
