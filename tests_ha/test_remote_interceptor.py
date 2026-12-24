@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import pytest
 from homeassistant import config_entries
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.exaviz.const import DOMAIN
-from tests.fake_board import make_interceptor
+from tests.fake_board import case, make_interceptor
 
 from .remote_helpers import remote_entry, start_remote
 from .test_remote_runtime import poll, setup_remote
@@ -237,7 +238,7 @@ async def test_control_scope_switches_are_available(hass, board):
     for entity in ("switch.addon_0_port1", "switch.addon_1_port1"):
         assert hass.states.get(entity).state != "unavailable"
     for entity in ("button.addon_0_port1_reset", "button.addon_1_port1_reset"):
-        assert hass.states.get(entity) is not None
+        assert hass.states.get(entity).state != "unavailable"
 
 
 async def test_read_scope_is_read_only(hass, board):
@@ -253,7 +254,7 @@ async def test_read_scope_is_read_only(hass, board):
                 hass.states.get(f"sensor.addon_{b}_port{n}_current").state
                 != "unavailable"
             )
-    with pytest.raises(Exception):
+    with pytest.raises(HomeAssistantError, match="read-only"):
         await entry.runtime_data.async_port_action(1, "disable", "addon_1")
     assert posts(board) == []
 
@@ -320,3 +321,74 @@ async def test_interceptor_port_missing_from_a_poll_goes_unavailable(hass, board
     await poll(hass, entry)
     assert hass.states.get("sensor.addon_1_port2_current").state == "unavailable"
     assert hass.states.get("sensor.addon_0_port2_current").state != "unavailable"
+
+
+async def test_second_controller_appearing_later_adds_its_entities(hass, board):
+    entry = await setup_interceptor(hass, board, 16)
+    full = board.replies[("GET", "/api/v1/poe/ports")]
+    first = {**full, "body": dict(full["body"])}
+    first["body"]["ports"] = [p for p in full["body"]["ports"] if p["pse"] == 0]
+    # Start again with only controller 0 reported.
+    await hass.config_entries.async_unload(entry.entry_id)
+    board.reply("GET", "/poe/ports", first)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.addon_0_port0") is not None
+    gone = hass.states.get("switch.addon_1_port0")
+    assert gone is None or gone.state == "unavailable"
+    board.reply("GET", "/poe/ports", full)
+    await poll(hass, entry)
+    for n in range(8):
+        assert hass.states.get(f"switch.addon_1_port{n}") is not None
+        assert hass.states.get(f"sensor.addon_1_port{n}_current") is not None
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    assert "Exaviz ADDON_1 Switch" in [d.name for d in devices]
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": "switch.addon_1_port5"}, blocking=True
+    )
+    assert posts(board) == ["/api/v1/poe/ports/1/5/enable"]
+
+
+async def test_empty_port_list_at_setup_retries(hass, board):
+    as_interceptor(board, 16)
+    empty = case("poe_ports_empty")
+    board.reply("GET", "/poe/ports", empty)
+    entry = interceptor_entry(board)
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state.value == "setup_retry"
+
+
+async def test_only_controller_1_is_addon_1(hass, board):
+    as_interceptor(board, 16)
+    reply = board.replies[("GET", "/api/v1/poe/ports")]
+    only = {**reply, "body": dict(reply["body"])}
+    only["body"]["ports"] = [p for p in reply["body"]["ports"] if p["pse"] == 1]
+    board.reply("GET", "/poe/ports", only)
+    entry = interceptor_entry(board)
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.addon_1_port0") is not None
+    assert hass.states.get("switch.addon_0_port0") is None
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": "switch.addon_1_port2"}, blocking=True
+    )
+    assert posts(board) == ["/api/v1/poe/ports/1/2/disable"]
+
+
+async def test_interceptor_is_not_asked_for_zigbee(hass, board):
+    await setup_interceptor(hass, board, 16)
+    assert board.seen("GET", "/zigbee") == []
+
+
+async def test_remote_cruiser_is_asked_for_zigbee(hass, board):
+    await setup_remote(hass, board)
+    assert board.seen("GET", "/zigbee") != []
+
+
+async def test_missing_interceptor_port_error_names_the_add_on_board(hass, board):
+    entry = await setup_interceptor(hass, board, 8)
+    with pytest.raises(HomeAssistantError, match="addon_1 port 0"):
+        await entry.runtime_data.async_port_action(0, "disable", "addon_1")

@@ -167,9 +167,8 @@ class FakeBoard:
                 ("POST", "/api/v1/ha/pair"): case("pair_201"),
             }
         )
-        # Cruiser: PSE 0 and 1, ports 0-3. Interceptor: PSE 0 and 1, ports 0-7.
         for pse in (0, 1):
-            for index in range(8):
+            for index in range(4):
                 for action in ("enable", "disable", "reset"):
                     self.replies[
                         ("POST", f"/api/v1/poe/ports/{pse}/{index}/{action}")
@@ -342,6 +341,13 @@ def make_interceptor(
     board.replies[("GET", "/api/v1/poe/ports")] = replies[("GET", "poe_ports")]
     board.replies[("GET", "/api/v1/switch/ports")] = replies[("GET", "switch_ports")]
     board.replies[("GET", "/api/v1/zigbee")] = replies[("GET", "zigbee")]
+    # An Interceptor has 8 ports on each controller.
+    for pse in (0, 1):
+        for index in range(4, 8):
+            for action in ("enable", "disable", "reset"):
+                board.replies[
+                    ("POST", f"/api/v1/poe/ports/{pse}/{index}/{action}")
+                ] = case(f"control_{action}_200")
     pair = case("pair_201")
     pair["body"]["serial"] = "INT-TEST-0001"
     board.replies[("POST", "/api/v1/ha/pair")] = pair

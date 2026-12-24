@@ -143,7 +143,9 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
     def available(self) -> bool:
         """Unavailable on a read-only remote pairing and on add-on boards.
 
-        Add-on boards are unavailable for the same reasons as their switches.
+        Add-on boards are unavailable for the same reasons as their switches,
+        except a remote Interceptor's add-on ports, which follow the pairing's
+        scope.
         """
         if self._is_addon_board or not self.coordinator.can_control:
             return False
@@ -185,7 +187,8 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
 
         Onboard ports: power-cycles the TPS23861 port through the ESP32
         on /dev/pse, plus ip link down/up for the network. Add-on board ports
-        are unavailable (see `available`).
+        are unavailable (see `available`), except a remote Interceptor's
+        add-on ports, which follow the pairing's scope.
         """
         self._refuse_cruiser_addon_port()
         _LOGGER.info(

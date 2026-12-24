@@ -661,11 +661,17 @@ def map_ports(
         number = _port_number(name, board_type) if isinstance(name, str) else None
         pse, index = wire.get("pse"), wire.get("index")
         # pse and index go into the control URL, so they must be plain ints.
+        # On an Interceptor the name must also agree with pse and index
+        # (poe{pse * 8 + index}), or a switch could act on another port.
         if (
             number is None
             or number >= _max_ports(board_type)
             or type(pse) is not int
             or type(index) is not int
+            or (
+                board_type == "interceptor"
+                and divmod(number, INTERCEPTOR_PORTS_PER_BOARD) != (pse, index)
+            )
         ):
             # A name that is not text is logged by its type: it may be unhashable
             # or very large. Text is cut, as it may be very large too.

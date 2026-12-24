@@ -77,11 +77,13 @@ def _interceptor_poe_sets(ports: list[dict[str, Any]]) -> dict[str, dict[str, An
 
     poe0-poe7 are add-on board 0 (addon_0) and poe8-poe15 add-on board 1
     (addon_1); each port is numbered 0-7 within its board, so the entity ids
-    match a local Interceptor (switch.addon_0_port0, ...).
+    match a local Interceptor (switch.addon_0_port0, ...). The sets follow the
+    controller number, so an Interceptor that reported only controller 1 would
+    get addon_1 here, while the local path would call its only board addon_0.
     """
     sets: dict[str, list[dict[str, Any]]] = {}
     for port in ports:
-        board, local = divmod(port["port"], 8)
+        board, local = divmod(port["port"], remote.INTERCEPTOR_PORTS_PER_BOARD)
         key = f"addon_{board}"
         sets.setdefault(key, []).append({**port, "port": local, "poe_system": "addon"})
     return {
@@ -435,12 +437,20 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
         if self.serial_mismatch:
             raise HomeAssistantError("A different board answers at this address")
         if poe_set.startswith("addon_"):
-            board_port = int(poe_set.removeprefix("addon_")) * 8 + port_number
+            board_port = (
+                int(poe_set.removeprefix("addon_")) * remote.INTERCEPTOR_PORTS_PER_BOARD
+                + port_number
+            )
         else:
             board_port = port_number
         port = next((p for p in self._remote_ports if p["port"] == board_port), None)
         if port is None:
-            raise HomeAssistantError(f"The board has not reported port {port_number}")
+            where = (
+                f"{poe_set} port {port_number}"
+                if poe_set != "onboard"
+                else f"port {port_number}"
+            )
+            raise HomeAssistantError(f"The board has not reported {where}")
         try:
             await self.remote.port_action(port["pse"], port["index"], action)
         except remote.BadRequest as err:
@@ -491,7 +501,12 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
             poe_body, board_date = await self.remote.get_poe_ports()
             switch_body = await self.remote.get_switch_ports()
             health = await self.remote.get_health()
-            zigbee = await self.remote.get_zigbee()
+            # An Interceptor has no Zigbee radio, so it is not asked.
+            zigbee = (
+                None
+                if self.board_type == BoardType.INTERCEPTOR
+                else await self.remote.get_zigbee()
+            )
         except remote.AuthFailed as err:
             raise ConfigEntryAuthFailed("the board no longer accepts this pairing") from err
         except remote.CertificateChanged as err:

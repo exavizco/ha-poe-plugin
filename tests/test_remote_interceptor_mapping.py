@@ -64,3 +64,26 @@ def test_interceptor_link_state_matches_by_interface_for_neutral_names():
     mapped = _map(16, neutral=True)
     assert {p["link_state"] for p in mapped} == {"up"}
     assert mapped[9]["rx_bytes"] == 1009
+
+
+@pytest.mark.parametrize(
+    "wire",
+    [
+        {"name": "poe8", "pse": 0, "index": 0},
+        {"name": "poe3", "pse": 0, "index": 4},
+        {"name": "pse1-3", "pse": 0, "index": 3},
+        {"name": "poe9", "pse": 1, "index": 0},
+    ],
+)
+def test_interceptor_skips_a_name_that_disagrees_with_pse_and_index(wire):
+    assert _map(poe={"ports": [wire]}) == []
+
+
+def test_interceptor_keeps_names_that_agree_with_pse_and_index():
+    body = {
+        "ports": [
+            {"name": "poe8", "pse": 1, "index": 0},
+            {"name": "pse1-7", "pse": 1, "index": 7},
+        ]
+    }
+    assert [p["port"] for p in _map(poe=body)] == [8, 15]
