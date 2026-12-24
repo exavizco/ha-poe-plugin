@@ -211,10 +211,12 @@ step failed when the command could not reach the PoE controller or the port's ne
 not change. For a board on the network, the board carries out the command and Home Assistant
 shows any error it reports.
 
-Ports on add-on PoE boards (every port on an Interceptor, and the Cruiser's add-on board) can be
-read but not switched or reset yet: their switches and reset buttons show as unavailable.
-On a Cruiser, the readings of the add-on board's ports are estimates from the network link: their
-power, status and powered state, and their share of the board's total power.
+Ports on add-on PoE boards can be read but not switched or reset yet: their switches and reset
+buttons show as unavailable. This covers every port on an Interceptor and, with Home Assistant on
+the Cruiser itself, the Cruiser's add-on board.
+With Home Assistant on the Cruiser itself, the readings of its add-on board's ports are estimates
+from the network link: all of their PoE readings (power, voltage, current, class, status, powered
+and plugged).
 
 ## Removing the integration
 
