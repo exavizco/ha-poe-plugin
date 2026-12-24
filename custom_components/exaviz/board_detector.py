@@ -255,7 +255,7 @@ async def detect_board_type() -> BoardType:
     _LOGGER.warning(
         "Board type could not be determined. Checked: "
         "/proc/device-tree/chosen/board, /boot/firmware/config.txt, "
-        "/dev/pse and /proc/pse. Is exaviz-dkms installed?"
+        "/dev/pse, /proc/pse and /dev/ttyAMA3. Is exaviz-dkms installed?"
     )
     return BoardType.UNKNOWN
 
@@ -385,7 +385,8 @@ async def detect_all_poe_systems() -> dict:
     count them as separate onboard ports.
 
     On a Cruiser, the poe0-poe7 interfaces are true onboard DSA ports and
-    power data comes from the ESP32 (/dev/pse).  No addon boards exist.
+    power data comes from the ESP32 (/dev/pse).  A Cruiser's add-on board
+    has no /proc/pse either; its ports are more poe interfaces.
 
     Returns:
         Dictionary with board type, add-on boards, and onboard ports
