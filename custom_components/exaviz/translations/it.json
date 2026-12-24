@@ -92,7 +92,7 @@
       "no_management": "Exaviz Management non è installato su questa scheda.",
       "management_too_old": "Aggiorna Exaviz Management sulla scheda, poi riprova.",
       "unsupported_contract": "L'Exaviz Management della scheda è più recente di questa integrazione. Aggiorna l'integrazione Exaviz.",
-      "unsupported_board": "In questa versione solo le schede Cruiser possono essere aggiunte tramite la rete.",
+      "unsupported_board": "Questo tipo di scheda non può essere aggiunto tramite la rete.",
       "invalid_code": "Il codice è errato, scaduto o annullato. Avvia di nuovo l'abbinamento sulla scheda e inserisci il nuovo codice.",
       "too_many_attempts": "Troppi codici errati. Attendi {retry_after} secondi, avvia un nuovo abbinamento sulla scheda e inserisci il nuovo codice.",
       "token_limit": "La scheda ha già 20 token di Home Assistant. Revocane uno sulla scheda in More > Home Assistant, poi inserisci di nuovo lo stesso codice."

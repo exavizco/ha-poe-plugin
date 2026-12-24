@@ -92,7 +92,7 @@
       "no_management": "Exaviz Management is not installed on this board.",
       "management_too_old": "Update Exaviz Management on the board, then try again.",
       "unsupported_contract": "The board's Exaviz Management is newer than this integration. Update the Exaviz integration.",
-      "unsupported_board": "Only Cruiser boards can be added over the network in this version.",
+      "unsupported_board": "This board type cannot be added over the network.",
       "invalid_code": "The code is wrong, expired or cancelled. Start pairing on the board again and enter the new code.",
       "too_many_attempts": "Too many wrong codes. Wait {retry_after} seconds, start a new pairing on the board, and enter the new code.",
       "token_limit": "The board already has 20 Home Assistant tokens. Revoke one on the board in More > Home Assistant, then enter the same code again."

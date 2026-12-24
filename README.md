@@ -8,8 +8,8 @@
 
 A Home Assistant custom integration for managing PoE ports on Exaviz Interceptor
 and Cruiser carrier boards. Run Home Assistant on the board itself, with no setup
-beyond adding the integration, or on another computer that reaches a Cruiser over
-your network. No cloud or external servers.
+beyond adding the integration, or on another computer that reaches a Cruiser or
+Interceptor over your network. No cloud or external servers.
 
 <img src="https://raw.githubusercontent.com/exavizco/ha-poe-plugin/main/images/interceptor-poe-dashboard.png" alt="Interceptor PoE Management Dashboard" width="400">
 
@@ -139,7 +139,7 @@ that runs Home Assistant does not need the Exaviz packages.
 
 **What you need**
 
-- An Exaviz Cruiser. Interceptor boards cannot be added over the network yet.
+- An Exaviz Cruiser or Interceptor.
 - Exaviz Management on the board, with Home Assistant pairing (More > Home Assistant in the
   board's dashboard). If the board's Exaviz Management is too old, the integration tells you to
   update it.
@@ -168,7 +168,7 @@ that runs Home Assistant does not need the Exaviz packages.
   Home Assistant ask you to pair with the board again. You then compare the new fingerprint and
   enter a new code.
 - With **Read only**, the port switches and reset buttons are unavailable.
-- A board added this way also gets a **Zigbee Radio** sensor (`sensor.zigbee_radio`): on, off,
+- A Cruiser added this way also gets a **Zigbee Radio** sensor (`sensor.zigbee_radio`): on, off,
   starting or failed, read from the board on every poll. It is unavailable when the radio service
   is not installed or the board's Exaviz Management does not report it, and Unknown when the
   board could not read the radio service's state.
@@ -214,9 +214,12 @@ step failed when the command could not reach the PoE controller or the port's ne
 not change. For a board on the network, the board carries out the command and Home Assistant
 shows any error it reports.
 
-Ports on add-on PoE boards can be read but not switched or reset yet: their switches and reset
-buttons show as unavailable. This covers every port on an Interceptor and, with Home Assistant on
-the Cruiser itself, the Cruiser's add-on board. This does not yet cover a Cruiser whose 4 built-in
+With Home Assistant on the board itself, ports on add-on PoE boards can be read but not switched
+or reset yet: their switches and reset buttons show as unavailable. This covers every port on an
+Interceptor and, with Home Assistant on
+the Cruiser itself, the Cruiser's add-on board. An Interceptor added over the network can be
+switched and reset from Home Assistant when it was paired with Read + PoE control. The read-only
+rule does not yet cover a Cruiser whose 4 built-in
 ports are not PoE ports, or a 4-port Cruiser with the add-on board when 8 or fewer
 of its ports are found at startup. In those cases some add-on ports can still be
 switched, and switching one, or its readings, may belong to another port.

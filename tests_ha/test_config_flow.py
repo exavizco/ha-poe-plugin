@@ -297,7 +297,7 @@ async def test_t24_cannot_connect(hass, board, short_remote_timeout):
         ("404", "no_management"),
         ("no_contract", "management_too_old"),
         ("contract_2", "unsupported_contract"),
-        ("interceptor", "unsupported_board"),
+        ("unknown", "unsupported_board"),
     ],
 )
 async def test_t24_probe_errors(hass, board, change, error):
@@ -309,7 +309,7 @@ async def test_t24_probe_errors(hass, board, change, error):
     elif change == "contract_2":
         reply["body"]["ha_contract_version"] = 2
     else:
-        reply["body"]["board_type"] = "interceptor"
+        reply["body"]["board_type"] = "unknown"
     board.reply("GET", "/board", reply)
     result = await start_remote(hass, board.host, board.port)
     assert result["errors"] == {"base": error}

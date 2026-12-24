@@ -294,7 +294,8 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
         
         Add-on board switches are disabled until kernel driver supports
         /proc/pse write interface, and on a Cruiser until the add-on ports'
-        place on the PoE controllers is verified.
+        place on the PoE controllers is verified. A remote Interceptor's
+        add-on ports follow the pairing's scope instead.
         """
         if self._is_addon_board or not self.coordinator.can_control:
             return False
@@ -626,7 +627,9 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
         """Turn on the PoE port."""
         self._refuse_cruiser_addon_port()
         if self.coordinator.remote is not None:
-            await self.coordinator.async_port_action(self._port_number, "enable")
+            await self.coordinator.async_port_action(
+                self._port_number, "enable", self._poe_set
+            )
             return
         try:
             if self._is_onboard_poe_system():
@@ -646,7 +649,9 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
         """Turn off the PoE port."""
         self._refuse_cruiser_addon_port()
         if self.coordinator.remote is not None:
-            await self.coordinator.async_port_action(self._port_number, "disable")
+            await self.coordinator.async_port_action(
+                self._port_number, "disable", self._poe_set
+            )
             return
         try:
             if self._is_onboard_poe_system():

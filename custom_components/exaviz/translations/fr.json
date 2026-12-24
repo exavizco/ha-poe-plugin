@@ -92,7 +92,7 @@
       "no_management": "Exaviz Management n'est pas installé sur cette carte.",
       "management_too_old": "Mettez à jour Exaviz Management sur la carte, puis réessayez.",
       "unsupported_contract": "L'Exaviz Management de la carte est plus récent que cette intégration. Mettez à jour l'intégration Exaviz.",
-      "unsupported_board": "Dans cette version, seules les cartes Cruiser peuvent être ajoutées via le réseau.",
+      "unsupported_board": "Ce type de carte ne peut pas être ajouté via le réseau.",
       "invalid_code": "Le code est erroné, a expiré ou a été annulé. Relancez l'appairage sur la carte et saisissez le nouveau code.",
       "too_many_attempts": "Trop de codes erronés. Attendez {retry_after} secondes, lancez un nouvel appairage sur la carte et saisissez le nouveau code.",
       "token_limit": "La carte possède déjà 20 jetons Home Assistant. Révoquez-en un sur la carte dans More > Home Assistant, puis saisissez à nouveau le même code."
