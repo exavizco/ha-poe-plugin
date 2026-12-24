@@ -313,7 +313,8 @@ class TestParseEsp32Line:
         parsed = _parse_esp32_line(_nmea(ESP32_PORT_0_0))
 
         assert parsed["pse_num"] == 0 and parsed["port_num"] == 0
-        assert parsed["state"] == "power-on"
+        # Reported as the coordinator, entities and card spell it.
+        assert parsed["state"] == "power on"
         assert parsed["class"] == "3"
         assert parsed["power_watts"] == 6.88  # 48.126 x 0.143, not the 15.0 budget
         assert parsed["allocated_power_watts"] == 15.4
@@ -625,7 +626,7 @@ class TestOnboardResult:
         with patch_module_asyncio(poe_readers, create_subprocess_exec=fake):
             result = await read_network_port_status("poe4", {(0, 0): _esp32_sample()})
 
-        assert result["state"] == "power-on"
+        assert result["state"] == "power on"
         assert result["enabled"] is True
         assert result["power_watts"] == 6.88
         assert result["allocated_power_watts"] == 15.4
