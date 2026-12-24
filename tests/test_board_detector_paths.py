@@ -23,21 +23,24 @@ from custom_components.exaviz.board_detector import (
     detect_board_type,
     detect_onboard_poe,
 )
+from tests import fake_dpkg
+from tests.module_asyncio import patch_module_asyncio
 
 pytestmark = pytest.mark.asyncio
 
-# Two PSE controllers as the ip808ar driver streams them (header, port
-# lines prefixed "<pse>-<port>:", summary).
+# Two PSE controllers as the ip808ar driver prints them: its version header,
+# port lines "<pse>-<port>: state class power voltage current/limit
+# temp/limit mode event", and a "<pse>:" summary line after each controller.
 PROC_PSE_TWO_CONTROLLERS = """\
-IP808AR PSE status v2.0
-0-0: power-on 0 15.50 48.10 120
-0-1: searching 0 0.00 0.00 0
-0-2: searching 0 0.00 0.00 0
-0-3: power-on 3 6.20 48.00 130
-total: 21.70
-1-0: searching 0 0.00 0.00 0
-1-1: power-on 2 4.10 48.20 85
-total: 4.10
+Exaviz Interceptor PoE driver version 2.0
+0-0: power-on 0 15.50 48.2500 0.09700/0.80000 33.1250/150.0000 af
+0-1: detecting ? 0.00 48.2500 0.00000/0.80000 34.6250/150.0000 af
+0-2: detecting ? 0.00 48.2500 0.00000/0.80000 34.0000/150.0000 af
+0-3: power-on 3 6.25 48.2500 0.12800/0.80000 36.5000/150.0000 af
+0: 48.2500/40.0000-60.0000 0.22500/2.50000 21.75/120
+1-0: detecting ? 0.00 48.1875 0.00000/0.80000 30.0000/150.0000 af
+1-1: power-on 2 4.00 48.1875 0.08500/0.80000 31.2500/150.0000 af
+1: 48.1875/40.0000-60.0000 0.08500/2.50000 4.00/120
 """
 
 
@@ -163,28 +166,60 @@ async def test_nothing_found_is_unknown_with_a_warning(fake_root, caplog):
     assert "Board type could not be determined" in caplog.text
 
 
+async def test_config_txt_wins_over_a_uart3_on_an_interceptor(fake_root):
+    """An Interceptor with UART3 enabled for another use stays an Interceptor.
+
+    The Interceptor overlay never enables UART3, but a user can, and then
+    /dev/ttyAMA3 exists just as it does on a Cruiser in Docker. config.txt is
+    checked first, so the board is not taken for a Cruiser and its poe
+    interfaces are not counted a second time next to the add-on ports.
+    """
+    write(fake_root, "/boot/firmware/config.txt", "dtoverlay=interceptor-raspberrypi-cm5\n")
+    write(fake_root, "/dev/ttyAMA3", "")
+    write(fake_root, "/proc/pse", PROC_PSE_TWO_CONTROLLERS)
+    for i in range(16):
+        (fake_root / f"proc/sys/net/ipv4/conf/poe{i}").mkdir(parents=True)
+    result = await detect_all_poe_systems()
+    assert result["board_type"] is BoardType.INTERCEPTOR
+    assert result["onboard_ports"] == []
+    assert result["total_poe_ports"] == 16
+
+
 # --- prerequisites (dpkg-query) -----------------------------------------------
 
 
-def _dpkg(versions: dict[str, tuple[int, bytes] | Exception]):
-    """Fake create_subprocess_exec answering dpkg-query per package."""
+def _dpkg(states: dict[str, tuple[str, str] | None | Exception]):
+    """Fake create_subprocess_exec answering dpkg-query per package.
+
+    A package maps to (status, version) rendered like dpkg-query, None when
+    dpkg does not know it, or an exception to raise.
+    """
     argvs: list[tuple] = []
 
     async def exec_(*argv, **kwargs):
         argvs.append(argv)
-        answer = versions[argv[-1]]
+        answer = states[argv[-1]]
         if isinstance(answer, Exception):
             raise answer
+        known = {argv[-1]: answer} if answer else {}
         proc = MagicMock()
-        proc.returncode, stdout = answer
-        proc.communicate = AsyncMock(return_value=(stdout, None))
+        proc.returncode, stdout = fake_dpkg.render(argv, known)
+        proc.communicate = AsyncMock(return_value=(stdout.encode(), None))
         return proc
 
-    return argvs, patch("asyncio.create_subprocess_exec", side_effect=exec_)
+    return argvs, patch_module_asyncio(board_detector, create_subprocess_exec=AsyncMock(side_effect=exec_))
 
 
-async def test_prerequisites_all_installed(caplog):
-    argvs, p = _dpkg({"exaviz-dkms": (0, b"2.1.0\n"), "exaviz-netplan": (0, b"1.4.2")})
+@pytest.mark.parametrize(
+    "dkms_status",
+    [fake_dpkg.INSTALLED, fake_dpkg.HELD, fake_dpkg.TRIGGER_PENDING],
+    ids=["installed", "held", "trigger-pending"],
+)
+async def test_prerequisites_all_installed(caplog, dkms_status):
+    argvs, p = _dpkg({
+        "exaviz-dkms": (dkms_status, "2.1.0"),
+        "exaviz-netplan": (fake_dpkg.INSTALLED, "1.4.2"),
+    })
     with p, caplog.at_level(logging.INFO, logger=board_detector.__name__):
         result = await check_prerequisites()
     assert result == {
@@ -192,20 +227,23 @@ async def test_prerequisites_all_installed(caplog):
         "missing": [],
         "all_ok": True,
     }
-    assert argvs[0] == ("dpkg-query", "-W", "-f", "${Version}", "exaviz-dkms")
+    assert [argv[-1] for argv in argvs] == ["exaviz-dkms", "exaviz-netplan"]
     assert "exaviz-dkms 2.1.0, exaviz-netplan 1.4.2" in caplog.text
 
 
 @pytest.mark.parametrize(
     "netplan_answer",
     [
-        (1, b""),  # dpkg-query: no packages found
-        (0, b""),  # known to dpkg but no version (removed, config left)
+        None,  # dpkg-query: no packages found (never installed, or purged)
+        (fake_dpkg.REMOVED_CONFIG_LEFT, "1.4.2"),  # apt remove: version still printed, exit 0
+        ("iiR", "1.4.2"),  # installed but broken: reinstall required
+        ("iW ", "1.4.2"),  # awaiting another package's trigger: does not satisfy Depends
         OSError("dpkg-query not found"),
     ],
+    ids=["unknown", "removed-config-left", "reinstall-required", "trigger-awaited", "no-dpkg-query"],
 )
 async def test_prerequisites_report_a_missing_package(caplog, netplan_answer):
-    _argvs, p = _dpkg({"exaviz-dkms": (0, b"2.1.0"), "exaviz-netplan": netplan_answer})
+    _argvs, p = _dpkg({"exaviz-dkms": (fake_dpkg.INSTALLED, "2.1.0"), "exaviz-netplan": netplan_answer})
     with p, caplog.at_level(logging.WARNING, logger=board_detector.__name__):
         result = await check_prerequisites()
     assert result["all_ok"] is False
@@ -232,7 +270,7 @@ async def test_addon_boards_read_only_the_first_lines(fake_root):
         runs.append((func, args, kwargs))
         return await real_to_thread(func, *args, **kwargs)
 
-    with patch.object(board_detector.asyncio, "to_thread", side_effect=to_thread):
+    with patch_module_asyncio(board_detector, to_thread=to_thread):
         assert await detect_addon_boards() == ["pse0", "pse1"]
     import subprocess
 
@@ -242,12 +280,19 @@ async def test_addon_boards_read_only_the_first_lines(fake_root):
 
 
 async def test_addon_board_on_a_single_controller(fake_root):
-    write(fake_root, "/proc/pse", "IP808AR PSE status v2.0\n0-0: searching 0 0.00 0.00 0\n")
+    write(
+        fake_root,
+        "/proc/pse",
+        "Exaviz Interceptor PoE driver version 2.0\n"
+        # Cut off before the "0:" summary line, so only the port line names
+        # the controller.
+        "0-0: detecting ? 0.00 48.2500 0.00000/0.80000 33.1250/150.0000 af\n",
+    )
     assert await detect_addon_boards() == ["pse0"]
 
 
 async def test_addon_boards_header_only_while_driver_starts(fake_root, caplog):
-    write(fake_root, "/proc/pse", "IP808AR PSE status v2.0\n")
+    write(fake_root, "/proc/pse", "Exaviz Interceptor PoE driver version 2.0\n")
     with caplog.at_level(logging.DEBUG, logger=board_detector.__name__):
         assert await detect_addon_boards() == []
     assert "no port lines found" in caplog.text
@@ -339,3 +384,23 @@ async def test_full_detection_on_a_fake_interceptor(fake_root, caplog):
         "total_poe_ports": 16,
     }
     assert "Clearing onboard list" in caplog.text
+
+
+async def test_unknown_board_keeps_its_poe_interfaces(fake_root):
+    """HA in Docker on a Cruiser with no device passed through still gets its ports.
+
+    The container sees no device tree name, config.txt, /dev/pse,
+    /dev/ttyAMA3 or /proc/pse, so the board type is unknown, but host
+    networking shows poe0-poe7. With no add-on board those
+    are the board's own ports and must not be cleared (setup would otherwise
+    fail with no PoE detected).
+    """
+    for i in range(8):
+        (fake_root / f"proc/sys/net/ipv4/conf/poe{i}").mkdir(parents=True)
+    result = await detect_all_poe_systems()
+    assert result == {
+        "board_type": BoardType.UNKNOWN,
+        "addon_boards": [],
+        "onboard_ports": [f"poe{i}" for i in range(8)],
+        "total_poe_ports": 8,
+    }

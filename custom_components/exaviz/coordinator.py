@@ -19,7 +19,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from . import remote
-from .board_detector import BoardType, detect_all_poe_systems
+from .board_detector import BoardType, detect_all_poe_systems, dpkg_installed
 from .const import (
     CONF_BOARD_TYPE,
     CONF_CONNECTION,
@@ -325,13 +325,20 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
     async def _async_setup_remote(self) -> None:
         """Build the HTTPS client. No request is made until the first poll."""
         data = self.entry.data
-        # CA mode pins the confirmed key, so a renewed certificate with the
-        # same key keeps working; pin mode pins the confirmed certificate.
-        trust = (
-            {"spki_pin": data[CONF_SPKI]}
-            if data[CONF_TRUST_MODE] == TRUST_CA
-            else {"pin": data[CONF_FINGERPRINT]}
-        )
+        # Both modes survive a re-issued certificate that keeps the key. CA
+        # mode pins the key; pin mode pins the certificate and also accepts
+        # the confirmed key, then stores the new fingerprint.
+        if data[CONF_TRUST_MODE] == TRUST_CA:
+            trust: dict[str, Any] = {"spki_pin": data[CONF_SPKI]}
+        else:
+            trust = {"pin": data[CONF_FINGERPRINT]}
+            # A missing or malformed stored key hash leaves the plain leaf pin.
+            if remote.is_pin(data.get(CONF_SPKI)):
+                trust["key_pin"] = data[CONF_SPKI]
+                key = data[CONF_SPKI]
+                trust["on_renewed"] = lambda fp: self._store_renewed_fingerprint(
+                    key, fp
+                )
         self.remote = remote.RemoteClient(
             async_get_clientsession(self.hass),
             remote.board_url(data[CONF_HOST], data[CONF_PORT]),
@@ -341,6 +348,20 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
         self._unusable_readings = remote.UnusableReadings(data[CONF_HOST])
         self.board_type = BoardType(data[CONF_BOARD_TYPE])
         self.entry.async_on_unload(self._async_cancel_settle_refresh)
+
+    def _store_renewed_fingerprint(self, key: str, fingerprint: str) -> None:
+        """Keep the pairing across a SAN-only re-issue (entry reloads once).
+
+        `key` is the key hash this client was built with. A late answer from
+        an older client (the entry was removed, or a reauth paired another
+        key) writes nothing, so an old key's leaf never sits beside a new key.
+        """
+        entry = self.hass.config_entries.async_get_entry(self.entry.entry_id)
+        if entry is None or entry.data.get(CONF_SPKI) != key:
+            return
+        self.hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_FINGERPRINT: fingerprint}
+        )
 
     @property
     def can_control(self) -> bool:
@@ -670,13 +691,13 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
             # Exaviz package versions (integration-relevant only)
             dpkg_out = await self._run_cmd(
                 "dpkg-query", "-W", "-f",
-                "${Package} ${Version}\n",
+                "${db:Status-Abbrev} ${Package} ${Version}\n",
                 "exaviz-dkms", "exaviz-netplan",
             )
             for line in dpkg_out.splitlines():
-                parts = line.strip().split(None, 1)
-                if len(parts) == 2:
-                    pkg, ver = parts
+                parts = line.split()
+                if len(parts) == 3 and dpkg_installed(parts[0]):
+                    _status, pkg, ver = parts
                     if pkg == "exaviz-dkms":
                         info["dkms_driver_version"] = ver
                     elif pkg == "exaviz-netplan":
@@ -688,9 +709,10 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
             elif self.board_type == BoardType.INTERCEPTOR:
                 info["poe_controller"] = "IP808AR (IC Plus)"
 
-            # Board-specific info: ESP32 (Cruiser) or /proc/pse header (Interceptor)
-            esp32_info = await self._query_esp32_info()
-            info.update(esp32_info)
+            # Board-specific info: ESP32 (Cruiser) or /proc/pse header (Interceptor).
+            # Only a Cruiser's UART3 is the ESP32; elsewhere it may be the user's.
+            if self.board_type == BoardType.CRUISER:
+                info.update(await self._query_esp32_info())
 
             # If no ESP32, try /proc/pse header (Interceptor kernel driver)
             # Header format: "Axzez Interceptor PoE driver version 2.0"

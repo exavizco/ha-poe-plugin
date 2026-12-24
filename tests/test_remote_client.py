@@ -10,6 +10,7 @@ from unittest.mock import patch
 import aiohttp
 import pytest
 import pytest_asyncio
+from aiohttp import web
 
 from custom_components.exaviz import remote
 from custom_components.exaviz.remote import (
@@ -208,6 +209,33 @@ async def test_t07_refused_and_timeout(board, session):
 
 
 @pytest.mark.asyncio
+async def test_a_reply_cut_off_mid_body_is_cannot_connect(session):
+    """The board promises 1000 bytes, sends the start of a reply and drops
+    the connection (a board restarting mid-reply). That is a lost
+    connection, not a reply the contract refuses."""
+
+    async def cut(request):
+        resp = web.StreamResponse(
+            headers={"Content-Type": "application/json", "Content-Length": "1000"}
+        )
+        await resp.prepare(request)
+        await resp.write(b'{"serial": "CRU-TEST-0001", "pad": "')
+        request.transport.close()
+        return resp
+
+    fake = FakeBoard()
+    # The route binds the handler at start, so patch before starting.
+    with patch.object(fake, "_handle", cut):
+        await fake.start()
+        try:
+            # A short timeout, so a stalled reply cannot pass as a cut one.
+            with pytest.raises(CannotConnect, match="ClientPayloadError"):
+                await client(session, fake, timeout=2).get_board()
+        finally:
+            await fake.stop()
+
+
+@pytest.mark.asyncio
 async def test_t08_leaf_fingerprint_without_http(board):
     der = await remote.fetch_leaf_certificate("127.0.0.1", board.port)
     assert der == board.cert.der
@@ -375,6 +403,115 @@ async def test_spki_pin_accepts_same_key_and_sends_nothing_to_another(board, ses
     assert board.requests == []
 
 
+def pin_mode(session, board, first, renewed):
+    return RemoteClient(
+        session,
+        board.url,
+        pin=first.sha256,
+        key_pin=first.spki_sha256,
+        on_renewed=renewed.append,
+        token=TOKEN,
+    )
+
+
+@pytest.mark.asyncio
+async def test_pin_mode_same_leaf_does_not_report_a_renewal(board, session):
+    renewed: list[str] = []
+    c = pin_mode(session, board, board.cert, renewed)
+    assert (await c.get_board())["serial"] == "CRU-TEST-0001"
+    assert renewed == []
+
+
+@pytest.mark.asyncio
+async def test_pin_mode_same_key_new_leaf_connects_and_reports_new_fingerprint(
+    board, session
+):
+    """A SAN-only re-issue (new leaf, same key) keeps a pin-mode pairing."""
+    first = board.cert
+    await board.restart(make_cert(key=first.key))
+    assert board.cert.sha256 != first.sha256
+    renewed: list[str] = []
+    c = pin_mode(session, board, first, renewed)
+    assert (await c.get_board())["serial"] == "CRU-TEST-0001"
+    assert renewed == [board.cert.sha256]
+
+
+@pytest.mark.asyncio
+async def test_pin_mode_new_key_sends_nothing_and_reports_nothing(board, session):
+    """Regenerate on the board makes a new key: still a mismatch."""
+    first = board.cert
+    await board.restart(make_cert())
+    board.requests.clear()
+    renewed: list[str] = []
+    c = pin_mode(session, board, first, renewed)
+    with pytest.raises(CertificateChanged):
+        await c.get_board()
+    assert board.requests == []
+    assert renewed == []
+
+
+def test_key_pin_needs_pin_and_callback(board, session):
+    with pytest.raises(ValueError):
+        RemoteClient(session, board.url, spki_pin="a" * 64, key_pin="a" * 64)
+    with pytest.raises(ValueError):
+        RemoteClient(session, board.url, pin="a" * 64, key_pin="a" * 64)
+    with pytest.raises(ValueError):
+        RemoteClient(
+            session, board.url, pin="a" * 64, key_pin="Z" * 64, on_renewed=print
+        )
+
+
+def test_unparseable_leaf_is_a_mismatch_in_pin_mode():
+    class Transport:
+        def get_extra_info(self, name):
+            return {
+                "ssl_object": type("S", (), {"getpeercert": lambda self, binary_form: b"junk"})(),
+                "peername": ("127.0.0.1", 443),
+            }[name]
+
+    pin = remote._CertOrKeyPin(b"\x00" * 32, b"\x01" * 32)
+    with pytest.raises(aiohttp.ServerFingerprintMismatch):
+        pin.check(Transport())
+    assert pin.renewed is None
+
+
+def test_leaf_that_raises_anything_while_parsing_is_a_mismatch(monkeypatch):
+    def boom(der):
+        raise RuntimeError("unsupported key type")
+
+    monkeypatch.setattr(remote, "spki_of", boom)
+
+    class Transport:
+        def get_extra_info(self, name):
+            return {
+                "ssl_object": type("S", (), {"getpeercert": lambda self, binary_form: b"x"})(),
+                "peername": ("127.0.0.1", 443),
+            }[name]
+
+    with pytest.raises(aiohttp.ServerFingerprintMismatch):
+        remote._CertOrKeyPin(b"\x00" * 32, b"\x01" * 32).check(Transport())
+
+
+@pytest.mark.asyncio
+async def test_renewed_fingerprint_is_stored_after_the_request_returns(board, session):
+    """R7: the callback never runs inside the handshake."""
+    first = board.cert
+    await board.restart(make_cert(key=first.key))
+    seen: list[tuple[str, int]] = []
+    c = RemoteClient(
+        session,
+        board.url,
+        pin=first.sha256,
+        key_pin=first.spki_sha256,
+        on_renewed=lambda fp: seen.append((fp, len(board.requests))),
+        token=TOKEN,
+    )
+    await c.get_board()
+    assert seen == [(board.cert.sha256, 1)]
+    await c.get_board()
+    assert len(seen) == 1
+
+
 # --- Release review findings (1.4.0) ---------------------------------------------
 
 
@@ -454,6 +591,71 @@ async def test_incomplete_pair_reply_is_a_protocol_error(board, session):
     board.reply("POST", "/ha/pair", reply)
     with pytest.raises(ProtocolError):
         await client(session, board, pin=board.cert.sha256).pair("ABCD-EFGH")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token_id", ["t" * 257, "t" * 500_000])
+async def test_43_pair_reply_with_a_too_long_token_id_is_a_protocol_error(
+    board, session, token_id
+):
+    reply = case("pair_201")
+    reply["body"]["token_id"] = token_id
+    board.reply("POST", "/ha/pair", reply)
+    with pytest.raises(ProtocolError):
+        await client(session, board, pin=board.cert.sha256).pair("ABCD-EFGH")
+
+
+@pytest.mark.asyncio
+async def test_43_pair_reply_token_id_at_the_cap_is_kept_whole(board, session):
+    reply = case("pair_201")
+    reply["body"]["token_id"] = "t" * 256
+    board.reply("POST", "/ha/pair", reply)
+    got = await client(session, board, pin=board.cert.sha256).pair("ABCD-EFGH")
+    assert got["token_id"] == "t" * 256
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token_id", ["", " ", " \t\n"])
+async def test_43_pair_reply_with_a_blank_token_id_is_a_protocol_error(
+    board, session, token_id
+):
+    reply = case("pair_201")
+    reply["body"]["token_id"] = token_id
+    board.reply("POST", "/ha/pair", reply)
+    with pytest.raises(ProtocolError):
+        await client(session, board, pin=board.cert.sha256).pair("ABCD-EFGH")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token", ["", " ", " \t\n"])
+async def test_43_pair_reply_with_a_blank_token_is_a_protocol_error(
+    board, session, token
+):
+    reply = case("pair_201")
+    reply["body"]["token"] = token
+    board.reply("POST", "/ha/pair", reply)
+    with pytest.raises(ProtocolError, match="incomplete reply"):
+        await client(session, board, pin=board.cert.sha256).pair("ABCD-EFGH")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("length", [257, 500_000])
+async def test_43_pair_reply_scope_is_cut_to_the_cap(board, session, length):
+    reply = case("pair_201")
+    reply["body"]["scope"] = "s" * length
+    board.reply("POST", "/ha/pair", reply)
+    got = await client(session, board, pin=board.cert.sha256).pair("ABCD-EFGH")
+    assert got["scope"] == "s" * 256
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", ["poe_control", "poe_read", "s" * 256])
+async def test_43_pair_reply_scope_within_the_cap_is_kept_whole(board, session, scope):
+    reply = case("pair_201")
+    reply["body"]["scope"] = scope
+    board.reply("POST", "/ha/pair", reply)
+    got = await client(session, board, pin=board.cert.sha256).pair("ABCD-EFGH")
+    assert got["scope"] == scope
 
 
 def _wire(name, pse, index):

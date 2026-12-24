@@ -66,6 +66,19 @@ def test_t12_neutral_names_and_skips():
     assert (ports[5]["pse"], ports[5]["index"]) == (0, 1)
 
 
+def test_neutral_name_takes_link_and_device_from_its_interface():
+    # Before the board maps a controller port to its interface it names the
+    # port "pse1-0". Its link stats and device are still filed under the
+    # interface name ("poe0"), so the port must be matched by interface.
+    body = poe()
+    body["ports"] = [dict(body["ports"][0], name="pse1-0", pse=1, index=0)]
+    port = by_port(map_ports(body, switch(), DATE, None))[0]
+    assert port["link_state"] == "up"
+    assert port["speed_mbps"] == 100
+    assert (port["rx_bytes"], port["tx_bytes"]) == (123456, 654321)
+    assert port["connected_device"]["mac_address"] == "AA:BB:CC:DD:EE:01"
+
+
 @pytest.mark.parametrize(
     ("wire", "status", "enabled"),
     [
@@ -323,6 +336,43 @@ def test_43_a_device_entry_that_is_not_a_dict_drops_only_that_device():
     assert ports[2]["connected_device"]["ip_address"] == "192.0.2.12"
 
 
+def _port0(wire=None, link=None):
+    body, links = poe(), switch()
+    body["ports"][0].update(wire or {})
+    links["ports"][0].update(link or {})
+    return by_port(map_ports(body, links, DATE, None))[0]
+
+
+def test_43_port_state_class_and_link_text_is_trimmed_and_capped():
+    port = _port0(
+        {"state": " " + "s" * 500_000, "class": "c" * 300 + "TAIL"},
+        {"oper_state": "o" * 300 + "TAIL "},
+    )
+    assert port["status"] == "s" * 256
+    assert port["poe_class"] == "c" * 256
+    assert port["link_state"] == "o" * 256
+
+
+def test_43_port_class_and_link_text_is_trimmed():
+    port = _port0({"class": " 4 "}, {"oper_state": "   "})
+    assert port["poe_class"] == "4"
+    assert port["allocated_power_watts"] == 30.0
+    assert port["link_state"] == "unknown"
+
+
+def test_43_a_bool_class_is_not_a_class():
+    assert _port0({"class": True})["poe_class"] == "?"
+
+
+def test_43_port_state_and_link_that_are_not_text_fall_back():
+    port = _port0(
+        {"state": ["x" * 100_000], "class": {"x": 1}}, {"oper_state": {"up": True}}
+    )
+    assert port["status"] == "unknown"
+    assert port["poe_class"] == "?"
+    assert port["link_state"] == "unknown"
+
+
 # --- #43 round 8: a malformed reply degrades, it does not raise ---------------
 
 GOOD_PORT = {"name": "poe0", "pse": 0, "index": 0, "state": "delivering"}
@@ -437,6 +487,16 @@ def test_43_a_port_name_that_is_not_text_is_logged_by_type_once(caplog, monkeypa
     assert all(len(m) < 200 for m in messages)
 
 
+def test_43_a_huge_unknown_port_name_is_logged_cut(caplog, monkeypatch):
+    monkeypatch.setattr(remote, "_WARNED_PORT_NAMES", set())
+    with caplog.at_level("WARNING"):
+        _ports([dict(GOOD_PORT, name="x" * 500_000)])
+    (message,) = [r.getMessage() for r in caplog.records]
+    assert "x" * 256 in message
+    assert len(message) < 400
+    assert remote._WARNED_PORT_NAMES == {"x" * 256}
+
+
 def test_43_a_huge_integer_temperature_means_no_temperature():
     assert map_health(json.loads('{"cpu_temp_c": 1' + "0" * 400 + "}")) is None
 
@@ -541,3 +601,40 @@ def test_43_unusable_readings_are_per_board(caplog):
         "Board 192.0.2.7",
         "Board 192.0.2.8",
     ]
+
+
+@pytest.mark.parametrize(
+    ("stored_key", "exists", "written"),
+    [
+        ("k" * 64, True, True),
+        # A reauth paired another key meanwhile: the old key's leaf stays out.
+        ("n" * 64, True, False),
+        # The entry was removed while the request was in flight.
+        ("k" * 64, False, False),
+    ],
+)
+def test_renewed_fingerprint_is_stored_only_for_the_same_pairing(
+    stored_key, exists, written
+):
+    from unittest.mock import MagicMock
+
+    from custom_components.exaviz.const import CONF_FINGERPRINT, CONF_SPKI
+
+    coordinator = object.__new__(ExavizDataUpdateCoordinator)
+    coordinator.hass = MagicMock()
+    entry = MagicMock(
+        data={CONF_FINGERPRINT: "a" * 64, CONF_SPKI: stored_key, "host": "h"}
+    )
+    coordinator.entry = entry
+    coordinator.hass.config_entries.async_get_entry.return_value = (
+        entry if exists else None
+    )
+    coordinator._store_renewed_fingerprint("k" * 64, "b" * 64)
+    update = coordinator.hass.config_entries.async_update_entry
+    if written:
+        update.assert_called_once_with(
+            entry,
+            data={CONF_FINGERPRINT: "b" * 64, CONF_SPKI: stored_key, "host": "h"},
+        )
+    else:
+        update.assert_not_called()

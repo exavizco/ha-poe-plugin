@@ -15,12 +15,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from custom_components.exaviz import coordinator as coordinator_module
 from custom_components.exaviz.board_detector import BoardType
 from custom_components.exaviz.const import CONF_SCOPE, PLUGIN_VERSION, SCOPE_CONTROL
 from custom_components.exaviz.coordinator import (
     ExavizDataUpdateCoordinator,
     parse_esp32_info,
 )
+from tests import fake_dpkg
+from tests.module_asyncio import patch_module_asyncio
 
 pytestmark = pytest.mark.asyncio
 
@@ -49,8 +52,16 @@ PROC_PSE = (
     "Axzez Interceptor PoE driver version 2.0\n"
     "0-0: power-on 0 15.50 47.9375 0.05950/0.80000 33.1250/150.0000\n"
 )
-DPKG_OUT = "exaviz-dkms 1.4.2\nexaviz-netplan 0.3.1\n"
 KERNEL = "6.12.25+rpt-rpi-2712\n"
+BOTH_INSTALLED = {
+    "exaviz-dkms": (fake_dpkg.HELD, "1.4.2"),  # apt-mark hold: still installed
+    "exaviz-netplan": (fake_dpkg.INSTALLED, "0.3.1"),
+}
+
+
+def dpkg(states: dict[str, tuple[str, str]]):
+    """FakeExec output for dpkg-query, rendered from its own -f format."""
+    return lambda argv: fake_dpkg.render(argv, states)[1]
 
 
 @pytest.fixture
@@ -80,9 +91,12 @@ def put(root: Path, path: str, content: str | bytes = "") -> Path:
 
 
 class FakeExec:
-    """Stand-in for asyncio.create_subprocess_exec that records argv."""
+    """Stand-in for asyncio.create_subprocess_exec that records argv.
 
-    def __init__(self, outputs: dict[str, str] | None = None, error: Exception | None = None):
+    An output is a string, or a function of the argv returning one.
+    """
+
+    def __init__(self, outputs: dict[str, Any] | None = None, error: Exception | None = None):
         self.outputs = outputs or {}
         self.error = error
         self.calls: list[tuple[str, ...]] = []
@@ -91,10 +105,11 @@ class FakeExec:
         self.calls.append(args)
         if self.error:
             raise self.error
+        output = self.outputs.get(args[0], "")
+        if callable(output):
+            output = output(args)
         proc = MagicMock()
-        proc.communicate = AsyncMock(
-            return_value=(self.outputs.get(args[0], "").encode(), None)
-        )
+        proc.communicate = AsyncMock(return_value=(output.encode(), None))
         return proc
 
 
@@ -268,7 +283,7 @@ async def test_cm_model_emmc_above_top_tier_is_unknown(coordinator, root):
 async def test_esp32_query_parses_reply_from_dev_pse(coordinator, root):
     put(root, "/dev/pse")
     fake = FakeExec({"bash": ESP32_INFO})
-    with patch("asyncio.create_subprocess_exec", fake):
+    with patch_module_asyncio(coordinator_module, create_subprocess_exec=fake):
         info = await coordinator._query_esp32_info()
     assert info["esp32_firmware_version"] == "1.1.2+c951f9d"
     assert info["board_serial"] == "CRU-000012"
@@ -280,7 +295,7 @@ async def test_esp32_query_parses_reply_from_dev_pse(coordinator, root):
 async def test_esp32_query_falls_back_to_ttyama3(coordinator, root):
     put(root, "/dev/ttyAMA3")
     fake = FakeExec({"bash": ESP32_INFO})
-    with patch("asyncio.create_subprocess_exec", fake):
+    with patch_module_asyncio(coordinator_module, create_subprocess_exec=fake):
         info = await coordinator._query_esp32_info()
     assert info["board_model_esp32"] == "Cruiser"
     assert fake.calls[0][2] == str(root / "dev/ttyAMA3")
@@ -288,14 +303,14 @@ async def test_esp32_query_falls_back_to_ttyama3(coordinator, root):
 
 async def test_esp32_query_no_device_runs_nothing(coordinator, root):
     fake = FakeExec({"bash": ESP32_INFO})
-    with patch("asyncio.create_subprocess_exec", fake):
+    with patch_module_asyncio(coordinator_module, create_subprocess_exec=fake):
         assert await coordinator._query_esp32_info() == {}
     assert fake.calls == []
 
 
 async def test_esp32_query_subprocess_error_returns_empty(coordinator, root):
     put(root, "/dev/pse")
-    with patch("asyncio.create_subprocess_exec", FakeExec(error=OSError("no stty"))):
+    with patch_module_asyncio(coordinator_module, create_subprocess_exec=FakeExec(error=OSError("no stty"))):
         assert await coordinator._query_esp32_info() == {}
 
 
@@ -337,8 +352,8 @@ async def test_gather_cruiser(coordinator, root):
     put(root, "/dev/pse")
     # The ESP32 serial wins, so the device-tree board name is not used.
     put(root, "/proc/device-tree/chosen/board", b"cruiser-raspberrypi-cm5\x00")
-    fake = FakeExec({"uname": KERNEL, "dpkg-query": DPKG_OUT, "bash": ESP32_INFO})
-    with patch("asyncio.create_subprocess_exec", fake):
+    fake = FakeExec({"uname": KERNEL, "dpkg-query": dpkg(BOTH_INSTALLED), "bash": ESP32_INFO})
+    with patch_module_asyncio(coordinator_module, create_subprocess_exec=fake):
         info = await coordinator._gather_system_info()
 
     info.pop("cm_model")  # covered by the part-number tests above
@@ -368,9 +383,12 @@ async def test_gather_interceptor(coordinator, root):
     put(root, "/proc/meminfo", MEMINFO_2GB)
     put(root, "/proc/pse", PROC_PSE)
     put(root, "/proc/device-tree/chosen/board", b"interceptor-raspberrypi-cm4\x00")
-    # dpkg-query output with a stray line and an unrelated package.
-    fake = FakeExec({"uname": KERNEL, "dpkg-query": "exaviz-dkms 1.4.2\nbroken\nfoo 1.0\n"})
-    with patch("asyncio.create_subprocess_exec", fake):
+    # exaviz-netplan was removed with apt remove: dpkg still knows its version.
+    fake = FakeExec({"uname": KERNEL, "dpkg-query": dpkg({
+        "exaviz-dkms": (fake_dpkg.INSTALLED, "1.4.2"),
+        "exaviz-netplan": (fake_dpkg.REMOVED_CONFIG_LEFT, "0.3.1"),
+    })})
+    with patch_module_asyncio(coordinator_module, create_subprocess_exec=fake):
         info = await coordinator._gather_system_info()
 
     assert info["compute_module"] == "Raspberry Pi CM4"
@@ -386,11 +404,23 @@ async def test_gather_interceptor(coordinator, root):
     assert "os_version" not in info
 
 
+@pytest.mark.parametrize("board_type", [BoardType.INTERCEPTOR, BoardType.UNKNOWN], ids=["interceptor", "unknown"])
+async def test_gather_leaves_uart3_alone_off_a_cruiser(coordinator, root, board_type):
+    """A user-enabled UART3 on a non-Cruiser board is not the ESP32: no stty, no write."""
+    coordinator.board_type = board_type
+    put(root, "/dev/ttyAMA3")
+    fake = FakeExec({"bash": ESP32_INFO})
+    with patch_module_asyncio(coordinator_module, create_subprocess_exec=fake):
+        info = await coordinator._gather_system_info()
+    assert [call for call in fake.calls if call[0] in ("stty", "bash")] == []
+    assert "esp32_firmware_version" not in info
+
+
 async def test_gather_cm3_without_chosen_board(coordinator, root):
     put(root, "/proc/device-tree/compatible", COMPAT_CM3)
     put(root, "/proc/meminfo", "MemTotal:         948304 kB\n")
     put(root, "/etc/os-release", 'NAME="Debian GNU/Linux"\n')
-    with patch("asyncio.create_subprocess_exec", FakeExec()):
+    with patch_module_asyncio(coordinator_module, create_subprocess_exec=FakeExec()):
         info = await coordinator._gather_system_info()
     assert info["compute_module"] == "Raspberry Pi CM3"
     assert info["cm_model"].startswith("CM30")
@@ -402,7 +432,7 @@ async def test_gather_cm3_without_chosen_board(coordinator, root):
 async def test_gather_unknown_module_has_no_cm_model(coordinator, root):
     coordinator.board_type = BoardType.CRUISER
     put(root, "/proc/device-tree/compatible", b"sinovoip,bpi-cm4\x00")
-    with patch("asyncio.create_subprocess_exec", FakeExec(error=OSError("not found"))):
+    with patch_module_asyncio(coordinator_module, create_subprocess_exec=FakeExec(error=OSError("not found"))):
         info = await coordinator._gather_system_info()
     assert info == {
         "plugin_version": PLUGIN_VERSION,
@@ -471,3 +501,24 @@ async def test_port_action_unknown_port_refused_without_request(coordinator):
     with pytest.raises(Exception, match="has not reported port 5"):
         await coordinator.async_port_action(5, "enable")
     coordinator.remote.port_action.assert_not_called()
+
+
+@pytest.mark.parametrize("scope", [" poe_control", "poe_control ", "POE_CONTROL", "poe_read"])
+async def test_43_a_remote_pairing_needs_the_exact_control_scope_to_control(
+    coordinator, scope
+):
+    coordinator.entry.data = {CONF_SCOPE: scope}
+    coordinator.remote = MagicMock()
+    assert coordinator.can_control is False
+
+
+async def test_43_remote_pairing_with_the_exact_control_scope_can_control(coordinator):
+    coordinator.entry.data = {CONF_SCOPE: SCOPE_CONTROL}
+    coordinator.remote = MagicMock()
+    assert coordinator.can_control is True
+
+
+async def test_43_a_local_board_has_no_pairing_and_always_controls(coordinator):
+    coordinator.entry.data = {}
+    coordinator.remote = None
+    assert coordinator.can_control is True
