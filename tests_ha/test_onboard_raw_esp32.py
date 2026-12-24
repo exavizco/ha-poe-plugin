@@ -1,4 +1,4 @@
-"""Raw ESP32 serial text through the real onboard reader into HA entities.
+"""ESP32 port lines through the real parser and port reader into HA entities.
 
 The other local tests use ready-made port dicts, so they cannot catch a state
 the ESP32 spells differently from what the coordinator and card expect (#100).

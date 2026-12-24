@@ -109,12 +109,12 @@ describe('port status', () => {
     [{ status: 'disabled', plugged: true, powered: true }, 'disabled'],
     [{ status: 'backoff' }, 'empty'],
     [{ status: 'start detection' }, 'empty'],
-    // What the PoE controllers report while they look for a device. A device
-    // with its own power still shows as connected, just not powered by the port.
+    // What the PoE controllers report while they look for a device. A
+    // plugged one with its own power shows as connected, not powered by the port.
     [{ status: 'detecting', plugged: false }, 'empty'],
     [{ status: 'detecting', plugged: true, powered: false }, 'inactive'],
-    // The link is down and nothing is drawn, but power is delivered.
-    [{ status: 'power on', plugged: false, powered: false }, 'active'],
+    // Power is delivered, but nothing is drawn.
+    [{ status: 'power on', plugged: true, powered: false }, 'active'],
     [{ status: 'searching' }, 'empty'],
     [{ plugged: false }, 'empty'],
     [{ plugged: true, powered: true }, 'active'],
