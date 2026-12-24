@@ -70,7 +70,7 @@
       },
       "reconfigure": {
         "title": "Alterar o endereço da placa",
-        "description": "Digite o novo endereço IP ou nome de host da placa. Se o certificado dela mudou, você vai comparar a nova impressão digital e parear novamente.",
+        "description": "Digite o novo endereço IP ou nome de host da placa. O Home Assistant pode então pedir que você compare a impressão digital e pareie novamente.",
         "data": {
           "host": "Endereço",
           "port": "Porta HTTPS"

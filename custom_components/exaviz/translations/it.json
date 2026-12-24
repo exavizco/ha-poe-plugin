@@ -70,7 +70,7 @@
       },
       "reconfigure": {
         "title": "Cambia l'indirizzo della scheda",
-        "description": "Inserisci il nuovo indirizzo IP o nome host della scheda. Se il suo certificato è cambiato, confronterai la nuova impronta digitale e la abbinerai di nuovo.",
+        "description": "Inserisci il nuovo indirizzo IP o nome host della scheda. Home Assistant potrebbe quindi chiederti di confrontare l'impronta digitale e abbinarla di nuovo.",
         "data": {
           "host": "Indirizzo",
           "port": "Porta HTTPS"

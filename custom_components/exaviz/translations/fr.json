@@ -70,7 +70,7 @@
       },
       "reconfigure": {
         "title": "Modifier l'adresse de la carte",
-        "description": "Saisissez la nouvelle adresse IP ou le nouveau nom d'hôte de la carte. Si son certificat a changé, vous comparerez la nouvelle empreinte et l'appairerez à nouveau.",
+        "description": "Saisissez la nouvelle adresse IP ou le nouveau nom d'hôte de la carte. Home Assistant peut alors vous demander de comparer l'empreinte et de l'appairer à nouveau.",
         "data": {
           "host": "Adresse",
           "port": "Port HTTPS"

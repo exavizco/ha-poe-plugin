@@ -70,7 +70,7 @@
       },
       "reconfigure": {
         "title": "Adresse des Boards ändern",
-        "description": "Geben Sie die neue IP-Adresse oder den neuen Hostnamen des Boards ein. Wenn sich sein Zertifikat geändert hat, vergleichen Sie den neuen Fingerabdruck und koppeln erneut.",
+        "description": "Geben Sie die neue IP-Adresse oder den neuen Hostnamen des Boards ein. Home Assistant kann Sie dann auffordern, den Fingerabdruck zu vergleichen und erneut zu koppeln.",
         "data": {
           "host": "Adresse",
           "port": "HTTPS-Port"
