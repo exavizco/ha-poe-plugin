@@ -24,7 +24,8 @@ def first_addon_port(cruiser_ports: Sequence[str]) -> int:
     The add-on board's 8 ports come after the built-in ones: poe8-poe15, or
     poe4-poe11 on a 4-port model, which then has 12 ports in all. A 4-port
     model with some interfaces missing has 9 to 11 ports; treat those as 12,
-    so a missing interface never makes an add-on port controllable again.
+    so one to three missing interfaces do not make an add-on port
+    controllable again.
     """
     return 4 if 8 < len(cruiser_ports) <= 12 else 8
 

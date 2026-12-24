@@ -213,7 +213,8 @@ shows any error it reports.
 
 Ports on add-on PoE boards can be read but not switched or reset yet: their switches and reset
 buttons show as unavailable. This covers every port on an Interceptor and, with Home Assistant on
-the Cruiser itself, the Cruiser's add-on board.
+the Cruiser itself, the Cruiser's add-on board. This does not yet cover a Cruiser whose 4 built-in
+ports are not PoE ports.
 With Home Assistant on the Cruiser itself, the readings of its add-on board's ports are estimates
 from the network link: all of their PoE readings (power, voltage, current, class, status, powered
 and plugged).
