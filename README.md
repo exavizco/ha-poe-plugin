@@ -213,7 +213,8 @@ shows any error it reports.
 
 Ports on add-on PoE boards (every port on an Interceptor, and the Cruiser's add-on board) can be
 read but not switched or reset yet: their switches and reset buttons show as unavailable.
-On a Cruiser, the power readings of the add-on board's ports are estimates from the network link.
+On a Cruiser, the readings of the add-on board's ports are estimates from the network link: their
+power, status and powered state, and their share of the board's total power.
 
 ## Removing the integration
 

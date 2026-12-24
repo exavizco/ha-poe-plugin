@@ -367,14 +367,31 @@ async def test_enable_and_disable_send_the_mapped_esp32_commands():
 # --- a Cruiser's add-on board ports (poe8-poe15) --------------------------------
 
 
-@pytest.mark.parametrize("port", range(8, 16))
-def test_cruiser_addon_port_controls_are_unavailable(port):
-    data = _data("onboard", {"port": port, "enabled": True, "poe_system": "onboard"})
-    switch = ExavizPoEPortSwitch(_coordinator(data), "onboard", port, "e")
-    button = ExavizPoEPortResetButton(_coordinator(data), "onboard", port, "e")
-    assert switch.available is False
-    assert button.available is False
-    for entity in (switch, button):
+# The add-on board has 8 ports after the built-in ones: poe8-poe15, or
+# poe4-poe11 on a 4-port model (12 ports in all).
+ADDON_PORTS = [(16, port) for port in range(8, 16)] + [(12, port) for port in range(4, 12)]
+BUILT_IN_PORTS = (
+    [(total, port) for total in (8, 16) for port in range(8)]
+    + [(total, port) for total in (4, 12) for port in range(4)]
+)
+
+
+def _cruiser_port(total: int, port: int):
+    """The switch and reset button of one port on a Cruiser with total ports."""
+    coordinator = _coordinator(
+        _data("onboard", {"port": port, "enabled": True, "poe_system": "onboard"})
+    )
+    coordinator.onboard_ports = [f"poe{n}" for n in range(total)]
+    return (
+        ExavizPoEPortSwitch(coordinator, "onboard", port, "e"),
+        ExavizPoEPortResetButton(coordinator, "onboard", port, "e"),
+    )
+
+
+@pytest.mark.parametrize(("total", "port"), ADDON_PORTS)
+def test_cruiser_addon_port_controls_are_unavailable(total, port):
+    for entity in _cruiser_port(total, port):
+        assert entity.available is False
         attrs = entity.extra_state_attributes
         assert attrs["control_available"] is False
         assert "add-on board" in attrs["control_note"]
@@ -382,29 +399,30 @@ def test_cruiser_addon_port_controls_are_unavailable(port):
         assert "/proc/pse" not in attrs["control_note"]
 
 
-@pytest.mark.parametrize("port", range(8))
-def test_cruiser_onboard_port_controls_stay_available(port):
-    data = _data("onboard", {"port": port, "enabled": True, "poe_system": "onboard"})
-    switch = ExavizPoEPortSwitch(_coordinator(data), "onboard", port, "e")
-    button = ExavizPoEPortResetButton(_coordinator(data), "onboard", port, "e")
-    for entity in (switch, button):
+@pytest.mark.parametrize(("total", "port"), BUILT_IN_PORTS)
+def test_cruiser_built_in_port_controls_stay_available(total, port):
+    for entity in _cruiser_port(total, port):
         assert entity.available is True
         assert "control_available" not in entity.extra_state_attributes
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("port", [8, 11, 12, 15])
-async def test_cruiser_addon_port_action_touches_no_hardware(port):
+@pytest.mark.parametrize("remote", [False, True])
+@pytest.mark.parametrize(("total", "port"), ADDON_PORTS)
+async def test_cruiser_addon_port_action_touches_no_hardware(total, port, remote):
     """Called directly, past the unavailable state: poe8 must not act on poe4."""
-    data = _data("onboard", {"port": port, "enabled": True, "poe_system": "onboard"})
-    switch = ExavizPoEPortSwitch(_coordinator(data), "onboard", port, "e")
-    button = ExavizPoEPortResetButton(_coordinator(data), "onboard", port, "e")
-    with patch.object(ExavizPoEPortSwitch, "_send_esp32_command", AsyncMock(return_value=True)) as send,          patch.object(ExavizPoEPortSwitch, "_run_ip_link", AsyncMock(return_value=True)) as link:
+    switch, button = _cruiser_port(total, port)
+    coordinator = switch.coordinator
+    coordinator.remote = MagicMock() if remote else None
+    coordinator.async_port_action = AsyncMock()
+    with patch.object(ExavizPoEPortSwitch, "_send_esp32_command", AsyncMock(return_value=True)) as send, \
+         patch.object(ExavizPoEPortSwitch, "_run_ip_link", AsyncMock(return_value=True)) as link:
         for act in (switch.async_turn_on, switch.async_turn_off, button.async_press):
             with pytest.raises(HomeAssistantError, match="add-on board"):
                 await act()
     send.assert_not_awaited()
     link.assert_not_awaited()
+    coordinator.async_port_action.assert_not_awaited()
 
 
 def test_esp32_port_map_covers_only_the_eight_onboard_ports():

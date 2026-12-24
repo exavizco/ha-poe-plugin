@@ -527,6 +527,27 @@ class TestReadAllOnboardPorts:
         assert ports["poe9"] == {"available": False, "state": "unavailable", "link_state": "down"}
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(("total", "poe4_watts"), [(8, 6.88), (16, 6.88), (12, 0.0)])
+    async def test_poe4_reading_depends_on_where_the_addon_board_starts(
+        self, root, total, poe4_watts
+    ):
+        """With 12 ports poe4 is on the add-on board, so (0, 0) is not its reading."""
+        names = [f"poe{n}" for n in range(total)]
+        for name in names:
+            _make_iface(root, name, operstate="lowerlayerdown", speed=None)
+        sample = _parse_esp32_line(ESP32_PORT_0_0)
+        fake = FakeExec({("ip", "neigh"): (b"", 0)})
+        with patch.object(
+            poe_readers, "_read_all_esp32_data",
+            AsyncMock(return_value={(0, 0): sample, (1, 0): sample}),
+        ), patch_module_asyncio(poe_readers, create_subprocess_exec=fake):
+            ports = await read_all_onboard_ports(names)
+        assert ports["poe4"]["power_watts"] == poe4_watts
+        assert ports["poe4"].get("power_mocked", False) is (total == 12)
+        # Control: poe0 is built in on every model.
+        assert ports["poe0"]["power_watts"] == 6.88
+
+    @pytest.mark.asyncio
     async def test_exception_from_one_port_is_isolated(self, caplog):
         async def fake_read(interface, esp32_map, switch_mode):
             if interface == "poe1":

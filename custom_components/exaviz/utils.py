@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 
 
 def sudo_argv(*args: str) -> tuple[str, ...]:
@@ -17,18 +18,22 @@ def sudo_argv(*args: str) -> tuple[str, ...]:
     return ("sudo", *args)
 
 
-# Onboard ports, poe0-poe7, whose place on the PoE controllers is known.
-# poe8-poe15 are the ports of a Cruiser's add-on board.
-ONBOARD_PORT_COUNT = 8
+def first_addon_port(cruiser_ports: Sequence[str]) -> int:
+    """The number of the first poeN port on a Cruiser's add-on board.
+
+    The add-on board's 8 ports come after the built-in ones: poe8-poe15, or
+    poe4-poe11 on a 4-port model, which then has 12 ports in all.
+    """
+    return 4 if len(cruiser_ports) == 12 else 8
 
 
 def esp32_port(linux_port: int) -> tuple[int, int] | None:
-    """The ESP32's (pse, port) for poeN on a Cruiser, or None if not known.
+    """The ESP32's (pse, port) for built-in port poeN, or None past poe7.
 
     poe0-3 are PSE 1 ports 0-3 (left side of the board) and poe4-7 are PSE 0
     ports 0-3 (right side). The numbering of an add-on board's ports has not
     been verified, and a guess would read or switch another port.
     """
-    if not 0 <= linux_port < ONBOARD_PORT_COUNT:
+    if not 0 <= linux_port < 8:
         return None
     return (1 if linux_port < 4 else 0), linux_port % 4

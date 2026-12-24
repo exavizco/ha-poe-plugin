@@ -544,8 +544,6 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
         reset of the port to finish first, so the reset cannot undo it.
         """
         interface = f"poe{self._port_number}"
-        # Before the link step: raises for a port that cannot be controlled.
-        self._linux_port_to_esp32(self._port_number)
 
         try:
             async with _port_action_lock(interface):
@@ -626,6 +624,7 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn on the PoE port."""
+        self._refuse_cruiser_addon_port()
         if self.coordinator.remote is not None:
             await self.coordinator.async_port_action(self._port_number, "enable")
             return
@@ -645,6 +644,7 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn off the PoE port."""
+        self._refuse_cruiser_addon_port()
         if self.coordinator.remote is not None:
             await self.coordinator.async_port_action(self._port_number, "disable")
             return

@@ -187,6 +187,7 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
         on /dev/pse, plus ip link down/up for the network. Add-on board ports
         are unavailable (see `available`).
         """
+        self._refuse_cruiser_addon_port()
         _LOGGER.info(
             "Resetting (power cycling) PoE port %s:%d",
             self._poe_set, self._port_number,

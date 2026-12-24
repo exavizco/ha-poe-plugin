@@ -39,7 +39,7 @@ from .const import (
     ARP_SCAN_OUI_FILE,
 )
 from .device_identifier import enrich_device_info
-from .utils import esp32_port, sudo_argv
+from .utils import esp32_port, first_addon_port, sudo_argv
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1178,8 +1178,14 @@ async def read_all_onboard_ports(interfaces: list[str], switch_mode_discovery: b
     esp32_data_map = await _read_all_esp32_data()
 
     # Now read network status for each interface (can be parallel)
+    # An add-on board port gets no ESP32 data: it would be another port's.
+    first_addon = first_addon_port(interfaces)
     tasks = [
-        read_network_port_status(interface, esp32_data_map, switch_mode_discovery)
+        read_network_port_status(
+            interface,
+            esp32_data_map if int(interface.removeprefix("poe")) < first_addon else {},
+            switch_mode_discovery,
+        )
         for interface in interfaces
     ]
     
