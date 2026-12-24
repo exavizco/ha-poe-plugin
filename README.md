@@ -162,9 +162,11 @@ that runs Home Assistant does not need the Exaviz packages.
 **Good to know**
 
 - The integration talks to the board over HTTPS only and checks the board's certificate on every
-  connection, before it sends anything. A board with a certificate from a public certificate
-  authority may renew it with the same key. Any other change makes Home Assistant ask you to pair
-  again, and it shows the new fingerprint first.
+  connection, before it sends anything. At the same address, a renewed or re-issued certificate
+  with the same key keeps working, and you do not need to pair again. A certificate with a new
+  key, for example after you regenerate it on the board or upload one with a different key, makes
+  Home Assistant ask you to pair with the board again. You then compare the new fingerprint and
+  enter a new code.
 - With **Read only**, the port switches and reset buttons are unavailable.
 - A board added this way also gets a **Zigbee Radio** sensor (`sensor.zigbee_radio`): on, off,
   starting or failed, read from the board on every poll. It is unavailable when the radio service
@@ -176,7 +178,8 @@ that runs Home Assistant does not need the Exaviz packages.
   More > Home Assistant.
 - Each new pairing creates a new token, and the board holds at most 20. After pairing again,
   revoke the old token on the board; Home Assistant shows its id.
-- If the board moves to a new address, use Reconfigure on the Exaviz integration.
+- If the board moves to a new address, use Reconfigure on the Exaviz integration. Home Assistant
+  may then ask you to compare the fingerprint and pair again.
 - If the board's serial number changed, delete the integration and add it again. The default
   entity ids stay the same; renames you made in Home Assistant must be made again.
 - A port whose readings stop updating shows as unavailable. The PoE card currently shows such a
