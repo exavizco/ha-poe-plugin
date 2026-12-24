@@ -194,7 +194,9 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
         )
         if self.coordinator.remote is not None:
             # The board runs the whole power cycle itself.
-            await self.coordinator.async_port_action(self._port_number, "reset")
+            await self.coordinator.async_port_action(
+                self._port_number, "reset", self._poe_set
+            )
             return
         if self._is_addon_board:
             raise HomeAssistantError(

@@ -167,8 +167,9 @@ class FakeBoard:
                 ("POST", "/api/v1/ha/pair"): case("pair_201"),
             }
         )
+        # Cruiser: PSE 0 and 1, ports 0-3. Interceptor: PSE 0 and 1, ports 0-7.
         for pse in (0, 1):
-            for index in range(4):
+            for index in range(8):
                 for action in ("enable", "disable", "reset"):
                     self.replies[
                         ("POST", f"/api/v1/poe/ports/{pse}/{index}/{action}")
@@ -201,7 +202,7 @@ class FakeBoard:
         )
         reply = self.replies.get((request.method, request.path))
         if reply is self._public_board and "Authorization" in request.headers:
-            reply = case("board_authed")
+            reply = getattr(self, "_authed_board", None) or case("board_authed")
         if reply is None:
             return web.json_response(
                 {"error": "not found", "code": "NOT_FOUND"}, status=404
@@ -274,3 +275,74 @@ class FakeBoard:
         if self._server:
             await self._server.wait_closed()
             self._server = None
+
+
+def interceptor_replies(
+    ports: int = 16, neutral_names: bool = False, named: bool = True
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """Replies of an Interceptor with 8 or 16 add-on ports.
+
+    Port n is pse n // 8, index n % 8, named poeN, or pseP-I when
+    `neutral_names` is set (the board could not map ports to interfaces).
+    """
+    if ports not in (8, 16):
+        raise ValueError("an Interceptor has 8 or 16 ports")
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    for key in ("board", "board_authed"):
+        reply = case(key)
+        reply["body"]["board_type"] = "interceptor"
+        reply["body"]["serial"] = "INT-TEST-0001"
+        reply["body"]["total_poe_ports"] = ports
+        reply["body"].pop("firmware_variant", None)
+        if not named:
+            reply["body"].pop("board_name", None)
+        out[("GET", key)] = reply
+    poe = case("poe_ports")
+    template = poe["body"]["ports"][0]
+    poe["body"]["ports"] = []
+    for n in range(ports):
+        pse, index = divmod(n, 8)
+        port = copy.deepcopy(template)
+        port.update(
+            pse=pse,
+            index=index,
+            name=f"pse{pse}-{index}" if neutral_names else f"poe{n}",
+            state="delivering" if n % 2 == 0 else "searching",
+        )
+        poe["body"]["ports"].append(port)
+    poe["body"]["count"] = ports
+    poe["body"]["connected_devices"] = {}
+    poe["body"]["labels"] = {}
+    out[("GET", "poe_ports")] = poe
+    switch = case("switch_ports")
+    switch["body"]["ports"] = [
+        {
+            "name": f"poe{n}",
+            "oper_state": "up",
+            "carrier": True,
+            "speed_mbps": 1000,
+            "stats": {"rx_bytes": 1000 + n, "tx_bytes": 2000 + n},
+        }
+        for n in range(ports)
+    ]
+    out[("GET", "switch_ports")] = switch
+    out[("GET", "zigbee")] = case("zigbee_not_available")
+    return out
+
+
+def make_interceptor(
+    ports: int = 16, neutral_names: bool = False, named: bool = True
+) -> FakeBoard:
+    """A fake Interceptor (not started)."""
+    board = FakeBoard()
+    replies = interceptor_replies(ports, neutral_names, named)
+    board._public_board = replies[("GET", "board")]
+    board._authed_board = replies[("GET", "board_authed")]
+    board.replies[("GET", "/api/v1/board")] = board._public_board
+    board.replies[("GET", "/api/v1/poe/ports")] = replies[("GET", "poe_ports")]
+    board.replies[("GET", "/api/v1/switch/ports")] = replies[("GET", "switch_ports")]
+    board.replies[("GET", "/api/v1/zigbee")] = replies[("GET", "zigbee")]
+    pair = case("pair_201")
+    pair["body"]["serial"] = "INT-TEST-0001"
+    board.replies[("POST", "/api/v1/ha/pair")] = pair
+    return board

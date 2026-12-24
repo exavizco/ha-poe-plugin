@@ -92,7 +92,7 @@
       "no_management": "このボードにはExaviz Managementがインストールされていません。",
       "management_too_old": "ボードのExaviz Managementを更新してから、もう一度お試しください。",
       "unsupported_contract": "ボードのExaviz Managementがこの統合より新しいバージョンです。Exaviz統合を更新してください。",
-      "unsupported_board": "このバージョンでは、ネットワーク経由で追加できるのはCruiserボードのみです。",
+      "unsupported_board": "このボードタイプはネットワーク経由で追加できません。",
       "invalid_code": "コードが間違っているか、期限切れか、キャンセルされています。ボードでペアリングをもう一度開始し、新しいコードを入力してください。",
       "too_many_attempts": "間違ったコードが多すぎます。{retry_after}秒待ってから、ボードで新しいペアリングを開始し、新しいコードを入力してください。",
       "token_limit": "ボードにはすでに20個のHome Assistantトークンがあります。ボードのMore > Home Assistantで1つ取り消してから、同じコードをもう一度入力してください。"

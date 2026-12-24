@@ -92,7 +92,7 @@
       "no_management": "O Exaviz Management não está instalado nesta placa.",
       "management_too_old": "Atualize o Exaviz Management na placa e tente novamente.",
       "unsupported_contract": "O Exaviz Management da placa é mais recente que esta integração. Atualize a integração Exaviz.",
-      "unsupported_board": "Nesta versão, somente placas Cruiser podem ser adicionadas pela rede.",
+      "unsupported_board": "Este tipo de placa não pode ser adicionado pela rede.",
       "invalid_code": "O código está errado, expirou ou foi cancelado. Inicie o pareamento na placa novamente e digite o novo código.",
       "too_many_attempts": "Muitos códigos errados. Aguarde {retry_after} segundos, inicie um novo pareamento na placa e digite o novo código.",
       "token_limit": "A placa já tem 20 tokens do Home Assistant. Revogue um na placa em More > Home Assistant e digite o mesmo código novamente."

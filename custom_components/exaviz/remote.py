@@ -44,6 +44,9 @@ MAX_BODY_BYTES = 1024 * 1024
 MAX_BOARD_STRING_CHARS = 256
 # A Cruiser has 8 onboard ports; higher numbers are not this board's.
 MAX_REMOTE_PORTS = 8
+# An Interceptor has up to 2 add-on boards of 8 ports.
+MAX_REMOTE_INTERCEPTOR_PORTS = 16
+INTERCEPTOR_PORTS_PER_BOARD = 8
 # Unknown board port names already warned about, so each is logged once,
 # capped so a board sending new names cannot grow it without bound.
 _WARNED_PORT_NAMES: set[str] = set()
@@ -582,14 +585,25 @@ def map_zigbee(body: Any) -> str | None:
     return state if isinstance(state, str) and state in _ZIGBEE_READINGS else None
 
 
-def _port_number(name: str) -> int | None:
+def _port_number(name: str, board_type: str = "cruiser") -> int | None:
     if match := _POE_NAME_RE.match(name):
         return int(match.group(1))
     if match := _NEUTRAL_NAME_RE.match(name):
         pse, index = int(match.group(1)), int(match.group(2))
+        if board_type == "interceptor":
+            # An Interceptor numbers its ports poe{pse * 8 + index}.
+            if pse in (0, 1) and index < INTERCEPTOR_PORTS_PER_BOARD:
+                return pse * INTERCEPTOR_PORTS_PER_BOARD + index
+            return None
         if pse in _CRUISER_PSE_OFFSET:
             return _CRUISER_PSE_OFFSET[pse] + index
     return None
+
+
+def _max_ports(board_type: str) -> int:
+    if board_type == "interceptor":
+        return MAX_REMOTE_INTERCEPTOR_PORTS
+    return MAX_REMOTE_PORTS
 
 
 def _is_stale(updated_at: Any, server_date: datetime | None) -> bool:
@@ -619,8 +633,12 @@ def map_ports(
     server_date: datetime | None,
     previous: list[dict[str, Any]] | None,
     readings: UnusableReadings | None = None,
+    board_type: str = "cruiser",
 ) -> list[dict[str, Any]]:
-    """GET /poe/ports + GET /switch/ports -> onboard port dicts, by port number.
+    """GET /poe/ports + GET /switch/ports -> port dicts, by port number.
+
+    ``board_type`` picks the port naming and the highest port number: a
+    Cruiser has poe0-poe7, an Interceptor poe0-poe15.
 
     A port seen before but missing now (startup window, or one controller not
     parsed yet) keeps its last values and is marked stale.
@@ -640,12 +658,12 @@ def map_ports(
     ports: dict[int, dict[str, Any]] = {}
     for wire in _entries(poe_body):
         name = wire.get("name")
-        number = _port_number(name) if isinstance(name, str) else None
+        number = _port_number(name, board_type) if isinstance(name, str) else None
         pse, index = wire.get("pse"), wire.get("index")
         # pse and index go into the control URL, so they must be plain ints.
         if (
             number is None
-            or number >= MAX_REMOTE_PORTS
+            or number >= _max_ports(board_type)
             or type(pse) is not int
             or type(index) is not int
         ):

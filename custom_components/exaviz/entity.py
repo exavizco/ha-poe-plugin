@@ -13,6 +13,7 @@ from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .board_detector import BoardType
 from .const import DOMAIN
 from .coordinator import ExavizDataUpdateCoordinator
 from .utils import first_addon_port
@@ -118,14 +119,26 @@ class ExavizPoEBaseEntity(CoordinatorEntity):
     @property
     def _is_cruiser_addon_port(self) -> bool:
         """A port of a Cruiser's add-on board, which is part of the onboard set."""
-        return self._poe_set == "onboard" and self._port_number >= first_addon_port(
-            self.coordinator.onboard_ports
+        return (
+            self.coordinator.board_type != BoardType.INTERCEPTOR
+            and self._poe_set == "onboard"
+            and self._port_number >= first_addon_port(self.coordinator.onboard_ports)
         )
 
     @property
     def _is_addon_board(self) -> bool:
-        """An add-on board port, on any board. These can be read, not controlled."""
-        return self._poe_set.startswith("addon_") or self._is_cruiser_addon_port
+        """An add-on board port that can be read, not controlled.
+
+        With Home Assistant on the board itself, every add-on board port is
+        read-only. On a remote Interceptor the board carries out port actions
+        itself, so its addon_ sets follow the pairing's scope instead.
+        """
+        if self._poe_set.startswith("addon_"):
+            return not (
+                self.coordinator.remote is not None
+                and self.coordinator.board_type == BoardType.INTERCEPTOR
+            )
+        return self._is_cruiser_addon_port
 
     def _refuse_cruiser_addon_port(self) -> None:
         """Raise for a port of a Cruiser's add-on board, before anything is sent."""

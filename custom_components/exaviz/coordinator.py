@@ -72,6 +72,30 @@ def parse_esp32_info(output: str) -> dict[str, str]:
     return info
 
 
+def _interceptor_poe_sets(ports: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Remote Interceptor ports grouped like the local Interceptor.
+
+    poe0-poe7 are add-on board 0 (addon_0) and poe8-poe15 add-on board 1
+    (addon_1); each port is numbered 0-7 within its board, so the entity ids
+    match a local Interceptor (switch.addon_0_port0, ...).
+    """
+    sets: dict[str, list[dict[str, Any]]] = {}
+    for port in ports:
+        board, local = divmod(port["port"], 8)
+        key = f"addon_{board}"
+        sets.setdefault(key, []).append({**port, "port": local, "poe_system": "addon"})
+    return {
+        key: {
+            "total_ports": 8,
+            "active_ports": len([p for p in items if p["enabled"]]),
+            "used_power_watts": sum(p["power_consumption_watts"] for p in items),
+            "total_power_budget": 240.0,
+            "ports": items,
+        }
+        for key, items in sorted(sets.items())
+    }
+
+
 class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
     """Class to manage fetching PoE data from local Cruiser/Interceptor board."""
 
@@ -394,8 +418,14 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
             self.hass, self.async_refresh(), "exaviz settle refresh"
         )
 
-    async def async_port_action(self, port_number: int, action: str) -> None:
+    async def async_port_action(
+        self, port_number: int, action: str, poe_set: str = "onboard"
+    ) -> None:
         """Enable, disable or reset one port on a remote board.
+
+        ``port_number`` is the port's number within ``poe_set``. On a remote
+        Interceptor the sets are addon_0 and addon_1, whose ports are numbered
+        0-7 each, like the local Interceptor.
 
         Refuses without a request on a read-only pairing or while another
         board answers at this address.
@@ -404,7 +434,11 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
             raise HomeAssistantError(self.read_only_note)
         if self.serial_mismatch:
             raise HomeAssistantError("A different board answers at this address")
-        port = next((p for p in self._remote_ports if p["port"] == port_number), None)
+        if poe_set.startswith("addon_"):
+            board_port = int(poe_set.removeprefix("addon_")) * 8 + port_number
+        else:
+            board_port = port_number
+        port = next((p for p in self._remote_ports if p["port"] == board_port), None)
         if port is None:
             raise HomeAssistantError(f"The board has not reported port {port_number}")
         try:
@@ -498,6 +532,7 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
             board_date,
             self._remote_ports or None,
             self._unusable_readings,
+            self.board_type.value if self.board_type else "cruiser",
         )
         # Startup window: the board has parsed no port yet. Not ready, never
         # "no PoE detected"; after a good poll the old ports stay (stale) and
@@ -505,16 +540,39 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
         total = remote.map_total_ports(board) or self.total_poe_ports
         if not ports or not total:
             raise UpdateFailed("the board is starting; no PoE ports yet")
+        interceptor = self.board_type == BoardType.INTERCEPTOR
+        label = "Add-on PoE" if interceptor else "Onboard PoE"
         for port in ports:
             is_active = (
                 port["status"] == "power on" or port["power_consumption_watts"] > 0
             )
             port["connected_device"] = self._build_device_info(
-                port, port["interface"], is_active, "Onboard PoE"
+                port, port["interface"], is_active, label
             )
         self._remote_ports = ports
-        self.onboard_ports = [p["interface"] for p in ports]
         self.total_poe_ports = total
+        if interceptor:
+            poe = _interceptor_poe_sets(ports)
+            self.addon_boards = [
+                f"pse{key.removeprefix('addon_')}" for key in poe
+            ]
+            self.onboard_ports = []
+            addon_boards, onboard_ports = len(poe), 0
+        else:
+            self.onboard_ports = [p["interface"] for p in ports]
+            poe = {
+                "onboard": {
+                    "total_ports": len(ports),
+                    "active_ports": len([p for p in ports if p["enabled"]]),
+                    "used_power_watts": sum(
+                        p["power_consumption_watts"] for p in ports
+                    ),
+                    "total_power_budget": len(ports) * 30.0,
+                    "power_mocked": False,
+                    "ports": ports,
+                }
+            }
+            addon_boards, onboard_ports = 0, len(ports)
 
         enabled = len([p for p in ports if p["enabled"]])
         power = sum(p["power_consumption_watts"] for p in ports)
@@ -527,24 +585,15 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
                 health, self._unusable_readings
             ),
             "zigbee_radio": remote.map_zigbee(zigbee),
-            "poe": {
-                "onboard": {
-                    "total_ports": len(ports),
-                    "active_ports": enabled,
-                    "used_power_watts": power,
-                    "total_power_budget": len(ports) * 30.0,
-                    "power_mocked": False,
-                    "ports": ports,
-                }
-            },
+            "poe": poe,
             "hardware": {
                 "hardware_type": self.board_type.value if self.board_type else "unknown",
                 "poe_capable": True,
                 "model": f"Exaviz {self.board_type.value.title()}"
                 if self.board_type
                 else "Unknown",
-                "addon_boards": 0,
-                "onboard_ports": len(ports),
+                "addon_boards": addon_boards,
+                "onboard_ports": onboard_ports,
             },
             "last_updated": datetime.now().isoformat(),
         }

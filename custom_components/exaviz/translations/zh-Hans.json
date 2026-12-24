@@ -92,7 +92,7 @@
       "no_management": "此板卡上未安装 Exaviz Management。",
       "management_too_old": "请更新板卡上的 Exaviz Management，然后重试。",
       "unsupported_contract": "板卡上的 Exaviz Management 比此集成更新。请更新 Exaviz 集成。",
-      "unsupported_board": "此版本仅支持通过网络添加 Cruiser 板卡。",
+      "unsupported_board": "无法通过网络添加此板卡类型。",
       "invalid_code": "代码错误、已过期或已取消。请在板卡上重新开始配对，并输入新代码。",
       "too_many_attempts": "错误代码过多。请等待 {retry_after} 秒，在板卡上开始新的配对，然后输入新代码。",
       "token_limit": "板卡上已有 20 个 Home Assistant 令牌。请在板卡的 More > Home Assistant 中撤销一个，然后再次输入相同的代码。"

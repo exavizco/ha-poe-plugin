@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .board_detector import BoardType
 from .entity import ExavizPoEBaseEntity, async_setup_port_entities
 from .const import CONF_SCOPE, DOMAIN, PLUGIN_VERSION
 from .coordinator import ExavizDataUpdateCoordinator
@@ -48,7 +49,8 @@ async def async_setup_entry(
         ExavizBoardTemperatureSensor(coordinator, config_entry.entry_id),
     ]
     # Only Exaviz Management reports the radio's running state.
-    if coordinator.remote is not None:
+    # The Zigbee radio is on the Cruiser; an Interceptor has none.
+    if coordinator.remote is not None and coordinator.board_type == BoardType.CRUISER:
         entities.append(ExavizZigbeeRadioSensor(coordinator, config_entry.entry_id))
     async_add_entities(entities)
 

@@ -202,7 +202,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             self._interval = user_input.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL)
             error = await self._probe_address(user_input)
-            if error is None and self._board.get("board_type") != "cruiser":
+            if error is None and self._board.get("board_type") not in (
+                "cruiser",
+                "interceptor",
+            ):
                 error = "unsupported_board"
             if error is None:
                 await self.async_set_unique_id(self._board["serial"])
@@ -469,7 +472,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason=reason)
         serial = self._board["serial"]
         return self.async_create_entry(
-            title=remote.board_text(self._board.get("board_name")) or f"Exaviz Cruiser {serial}",
+            title=remote.board_text(self._board.get("board_name"))
+            or f"Exaviz {str(self._board['board_type']).title()} {serial}",
             data={
                 CONF_CONNECTION: CONNECTION_REMOTE,
                 CONF_HOST: self._host,

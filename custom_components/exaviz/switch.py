@@ -626,7 +626,9 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
         """Turn on the PoE port."""
         self._refuse_cruiser_addon_port()
         if self.coordinator.remote is not None:
-            await self.coordinator.async_port_action(self._port_number, "enable")
+            await self.coordinator.async_port_action(
+                self._port_number, "enable", self._poe_set
+            )
             return
         try:
             if self._is_onboard_poe_system():
@@ -646,7 +648,9 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
         """Turn off the PoE port."""
         self._refuse_cruiser_addon_port()
         if self.coordinator.remote is not None:
-            await self.coordinator.async_port_action(self._port_number, "disable")
+            await self.coordinator.async_port_action(
+                self._port_number, "disable", self._poe_set
+            )
             return
         try:
             if self._is_onboard_poe_system():
