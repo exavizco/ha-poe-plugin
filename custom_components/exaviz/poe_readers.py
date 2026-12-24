@@ -39,7 +39,7 @@ from .const import (
     ARP_SCAN_OUI_FILE,
 )
 from .device_identifier import enrich_device_info
-from .utils import sudo_argv
+from .utils import esp32_port, sudo_argv
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -356,6 +356,7 @@ async def _try_read_cruiser_pse_data(port_num: int) -> dict[str, Any] | None:
     
     Returns:
         Dictionary with power data if available, None if ESP32 not running
+        or the port is on an add-on board
     """
     # CRITICAL: Hardware PSE-to-Port Mapping
     # Physical layout (looking at back of board):
@@ -367,9 +368,11 @@ async def _try_read_cruiser_pse_data(port_num: int) -> dict[str, Any] | None:
     #   PSE 0 (right side) → P5-P8 → Linux poe4-7
     #
     # Conversion: Linux port 0-7 → ESP32 PSE-port
-    pse_num = 1 if port_num < 4 else 0  # Ports 0-3 use PSE1, ports 4-7 use PSE0
-    pse_port_num = port_num % 4  # Local port number on PSE controller
-    
+    target = esp32_port(port_num)
+    if target is None:
+        return None
+    pse_num, pse_port_num = target
+
     esp32_data = await _read_esp32_serial_stream(pse_num, pse_port_num)
     if esp32_data:
         return esp32_data
@@ -843,9 +846,10 @@ async def read_network_port_status(interface: str, esp32_data_map: dict[tuple[in
         # Resolve ESP32 power data
         real_power_data = None
         if esp32_data_map is not None:
-            # PSE mapping: PSE 1 (left) = ports 0-3, PSE 0 (right) = ports 4-7
-            pse_num = 1 if port_num < 4 else 0
-            real_power_data = esp32_data_map.get((pse_num, port_num % 4))
+            # None for a Cruiser's add-on board port: its reading is not
+            # known, so it gets the network estimate, not another port's power.
+            target = esp32_port(port_num)
+            real_power_data = esp32_data_map.get(target) if target else None
         else:
             real_power_data = await _try_read_cruiser_pse_data(port_num)
 

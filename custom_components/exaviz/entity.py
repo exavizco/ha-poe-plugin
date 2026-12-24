@@ -14,6 +14,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import ExavizDataUpdateCoordinator
+from .utils import esp32_port
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -112,6 +113,16 @@ class ExavizPoEBaseEntity(CoordinatorEntity):
             and port_data is not None
             and not port_data.get("stale", False)
         )
+
+    @property
+    def _is_cruiser_addon_port(self) -> bool:
+        """A port of a Cruiser's add-on board (poe8-poe15 of the onboard set)."""
+        return self._poe_set == "onboard" and esp32_port(self._port_number) is None
+
+    @property
+    def _is_addon_board(self) -> bool:
+        """An add-on board port, on any board. These can be read, not controlled."""
+        return self._poe_set.startswith("addon_") or self._is_cruiser_addon_port
 
     def _get_port_data(self) -> dict[str, Any] | None:
         """Get port data from coordinator."""
