@@ -425,6 +425,14 @@ async def test_cruiser_addon_port_action_touches_no_hardware(total, port, remote
     coordinator.async_port_action.assert_not_awaited()
 
 
+@pytest.mark.parametrize("total", [9, 10, 11])
+def test_partial_list_of_a_4_port_cruiser_keeps_poe4_unavailable(total):
+    """A 4-port Cruiser with an add-on board and a missing interface: poe4 is still add-on."""
+    for entity in _cruiser_port(total, 4):
+        assert entity.available is False
+        assert entity.extra_state_attributes["control_available"] is False
+
+
 def test_esp32_port_map_covers_only_the_eight_onboard_ports():
     assert [esp32_port(n) for n in range(8)] == [
         (1, 0), (1, 1), (1, 2), (1, 3), (0, 0), (0, 1), (0, 2), (0, 3),
