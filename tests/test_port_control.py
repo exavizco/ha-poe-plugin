@@ -20,7 +20,7 @@ from custom_components.exaviz import switch as switch_module
 from custom_components.exaviz.board_detector import BoardType
 from custom_components.exaviz.button import ExavizPoEPortResetButton
 from custom_components.exaviz.switch import ExavizPoEPortSwitch
-from custom_components.exaviz.utils import sudo_argv
+from custom_components.exaviz.utils import esp32_port, sudo_argv
 from tests.hung_ip_link import HungIpLink
 from tests.module_asyncio import patch_module_asyncio
 
@@ -362,6 +362,58 @@ async def test_enable_and_disable_send_the_mapped_esp32_commands():
         assert await switch._esp32_disable_port() is True
         assert await switch._esp32_enable_port() is True
     assert [c.args[0] for c in send.await_args_list] == ["disable-port 0 1", "enable-port 0 1"]
+
+
+# --- a Cruiser's add-on board ports (poe8-poe15) --------------------------------
+
+
+@pytest.mark.parametrize("port", range(8, 16))
+def test_cruiser_addon_port_controls_are_unavailable(port):
+    data = _data("onboard", {"port": port, "enabled": True, "poe_system": "onboard"})
+    switch = ExavizPoEPortSwitch(_coordinator(data), "onboard", port, "e")
+    button = ExavizPoEPortResetButton(_coordinator(data), "onboard", port, "e")
+    assert switch.available is False
+    assert button.available is False
+    for entity in (switch, button):
+        attrs = entity.extra_state_attributes
+        assert attrs["control_available"] is False
+        assert "add-on board" in attrs["control_note"]
+        # That note is about a different driver, on other boards.
+        assert "/proc/pse" not in attrs["control_note"]
+
+
+@pytest.mark.parametrize("port", range(8))
+def test_cruiser_onboard_port_controls_stay_available(port):
+    data = _data("onboard", {"port": port, "enabled": True, "poe_system": "onboard"})
+    switch = ExavizPoEPortSwitch(_coordinator(data), "onboard", port, "e")
+    button = ExavizPoEPortResetButton(_coordinator(data), "onboard", port, "e")
+    for entity in (switch, button):
+        assert entity.available is True
+        assert "control_available" not in entity.extra_state_attributes
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("port", [8, 11, 12, 15])
+async def test_cruiser_addon_port_action_touches_no_hardware(port):
+    """Called directly, past the unavailable state: poe8 must not act on poe4."""
+    data = _data("onboard", {"port": port, "enabled": True, "poe_system": "onboard"})
+    switch = ExavizPoEPortSwitch(_coordinator(data), "onboard", port, "e")
+    button = ExavizPoEPortResetButton(_coordinator(data), "onboard", port, "e")
+    with patch.object(ExavizPoEPortSwitch, "_send_esp32_command", AsyncMock(return_value=True)) as send,          patch.object(ExavizPoEPortSwitch, "_run_ip_link", AsyncMock(return_value=True)) as link:
+        for act in (switch.async_turn_on, switch.async_turn_off, button.async_press):
+            with pytest.raises(HomeAssistantError, match="add-on board"):
+                await act()
+    send.assert_not_awaited()
+    link.assert_not_awaited()
+
+
+def test_esp32_port_map_covers_only_the_eight_onboard_ports():
+    assert [esp32_port(n) for n in range(8)] == [
+        (1, 0), (1, 1), (1, 2), (1, 3), (0, 0), (0, 1), (0, 2), (0, 3),
+    ]
+    assert [esp32_port(n) for n in range(8, 16)] == [None] * 8
+    with pytest.raises(HomeAssistantError, match="poe8"):
+        ExavizPoEPortSwitch._linux_port_to_esp32(8)
 
 
 # --- ip link ------------------------------------------------------------------

@@ -635,6 +635,34 @@ class TestOnboardResult:
         assert (result["rx_bytes"], result["tx_bytes"]) == (123456, 654321)
 
     @pytest.mark.asyncio
+    async def test_cruiser_addon_port_does_not_show_another_ports_power(self, root):
+        """poe8 is not in the ESP32 port map: poe4's reading is not poe8's."""
+        _make_iface(root, "poe4")
+        _make_iface(root, "poe8", operstate="lowerlayerdown", speed=None)
+        esp32 = {(0, 0): _esp32_sample()}
+        fake = FakeExec({("ip", "neigh"): (b"", 0)})
+        with patch_module_asyncio(poe_readers, create_subprocess_exec=fake):
+            onboard = await read_network_port_status("poe4", esp32)
+            addon = await read_network_port_status("poe8", esp32)
+
+        # Control: poe4 has the reading.
+        assert onboard["power_watts"] == 6.88
+        assert addon["available"] is True
+        assert addon["power_watts"] == 0.0
+        assert addon["state"] == "searching"
+        assert addon["power_mocked"] is True
+
+    @pytest.mark.asyncio
+    async def test_cruiser_addon_port_alone_reads_no_esp32_port(self):
+        read = AsyncMock(return_value=_esp32_sample())
+        with patch.object(poe_readers, "_read_esp32_serial_stream", read):
+            assert await poe_readers._try_read_cruiser_pse_data(8) is None
+            read.assert_not_awaited()
+            # Control: poe4 reads PSE 0 port 0.
+            assert await poe_readers._try_read_cruiser_pse_data(4) is not None
+        read.assert_awaited_once_with(0, 0)
+
+    @pytest.mark.asyncio
     async def test_admin_down_overrides_hardware_state(self, root):
         # TPS23861 keeps reporting power-on after `ip link set down`.
         _make_iface(root, "poe4", operstate="down", flags="0x1002", speed=None)

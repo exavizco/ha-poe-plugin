@@ -65,6 +65,7 @@ SYSTEM_INFO = {
 
 def patch_local_board(
     addon_boards: list[str] | None = None,
+    onboard_ports: list[str] = ONBOARD,
 ) -> tuple[ExitStack, AsyncMock]:
     """Return an entered ExitStack of patches and the port reader mock.
 
@@ -75,8 +76,8 @@ def patch_local_board(
         detection = {
             "board_type": BoardType.CRUISER,
             "addon_boards": [],
-            "onboard_ports": ONBOARD,
-            "total_poe_ports": 8,
+            "onboard_ports": onboard_ports,
+            "total_poe_ports": len(onboard_ports),
         }
         reader_name, status = "read_all_onboard_ports", PORT_STATUS
     else:

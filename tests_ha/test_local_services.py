@@ -351,3 +351,37 @@ async def test_action_on_a_port_missing_from_the_poll_is_refused(hass, local, se
     # Positive control: a port that still reads is switched.
     await action(hass, service, entity_id="switch.onboard_port3")
     assert hw.calls
+
+
+@pytest.mark.parametrize("service", ["turn_on_port", "turn_off_port", "toggle_port", "reset_port"])
+async def test_action_on_a_cruisers_addon_port_is_refused(hass, service):
+    """poe8 is on the Cruiser's add-on board; acting on it must not reach poe4."""
+    hw = Hardware()
+    ports = [f"poe{i}" for i in range(16)]
+    stack, reader = patch_local_board(onboard_ports=ports)
+    reader.return_value = {
+        name: {**PORT_STATUS["poe2"], "connected_device": None} for name in ports
+    }
+    with stack, \
+         patch.object(ExavizPoEPortSwitch, "_send_esp32_command", side_effect=hw.send), \
+         patch.object(ExavizPoEPortSwitch, "_run_ip_link", side_effect=hw.link), \
+         patch("custom_components.exaviz.button.RESET_POWER_OFF_SECONDS", 0):
+        entry = MockConfigEntry(
+            domain=DOMAIN, data={}, unique_id="exaviz_cruiser", entry_id="sixteen"
+        )
+        entry.add_to_hass(hass)
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        for port in range(8, 16):
+            assert hass.states.get(f"switch.onboard_port{port}").state == "unavailable"
+            assert hass.states.get(f"button.onboard_port{port}_reset").state == "unavailable"
+            # Its readings stay.
+            assert hass.states.get(f"sensor.onboard_port{port}_current").state == "4.5"
+        with pytest.raises(HomeAssistantError, match="is unavailable"):
+            await action(hass, service, entity_id="switch.onboard_port8")
+        assert hw.calls == []
+        # Positive control: poe4 is still switched.
+        await action(hass, service, entity_id="switch.onboard_port4")
+        assert hw.calls
+        await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
