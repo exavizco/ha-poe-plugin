@@ -150,6 +150,10 @@ async def test_unreadable_config_txt_is_skipped(fake_root, caplog):
         # Docker resolves the /dev/pse symlink to the real UART.
         (["/dev/ttyAMA3"], BoardType.CRUISER),
         (["/proc/pse"], BoardType.INTERCEPTOR),
+        # An Interceptor whose owner enabled UART3 for something else.
+        (["/dev/ttyAMA3", "/proc/pse"], BoardType.INTERCEPTOR),
+        # The PSE symlink exists only on a Cruiser, so it still wins.
+        (["/dev/pse", "/dev/ttyAMA3", "/proc/pse"], BoardType.CRUISER),
     ],
 )
 async def test_pse_interface_decides_the_board(fake_root, present, expected):
@@ -164,6 +168,19 @@ async def test_nothing_found_is_unknown_with_a_warning(fake_root, caplog):
     with caplog.at_level(logging.WARNING, logger=board_detector.__name__):
         assert await detect_board_type() is BoardType.UNKNOWN
     assert "Board type could not be determined" in caplog.text
+
+
+async def test_container_without_config_txt_sees_an_interceptor_with_uart3(fake_root):
+    """No board name in the container: the ports are counted once, as add-on ports."""
+    write(fake_root, "/dev/ttyAMA3", "")
+    write(fake_root, "/proc/pse", PROC_PSE_TWO_CONTROLLERS)
+    for i in range(16):
+        (fake_root / f"proc/sys/net/ipv4/conf/poe{i}").mkdir(parents=True)
+    result = await detect_all_poe_systems()
+    assert result["board_type"] is BoardType.INTERCEPTOR
+    assert result["addon_boards"] == ["pse0", "pse1"]
+    assert result["onboard_ports"] == []
+    assert result["total_poe_ports"] == 16
 
 
 async def test_config_txt_wins_over_a_uart3_on_an_interceptor(fake_root):

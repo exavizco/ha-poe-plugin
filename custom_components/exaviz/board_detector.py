@@ -14,7 +14,8 @@ Prerequisites:
 Detection uses a 3-tier fallback chain:
   1. /proc/device-tree/chosen/board (device tree property, if present)
   2. /boot/firmware/config.txt dtoverlay line (set by exaviz-dkms postinst)
-  3. /dev/pse (Cruiser udev symlink) vs /proc/pse (Interceptor kernel driver)
+  3. /dev/pse (Cruiser udev symlink) vs /proc/pse (Interceptor kernel driver),
+     then /dev/ttyAMA3 (a Cruiser's /dev/pse as a container sees it)
 """
 from __future__ import annotations
 
@@ -145,7 +146,8 @@ async def _detect_from_pse_interface() -> BoardType | None:
 
     Docker note: Docker's device passthrough resolves symlinks, so
     /dev/pse (a symlink to ttyAMA3) appears as /dev/ttyAMA3 inside the
-    container.  We check both paths for Cruiser detection.
+    container.  That path is checked last: an Interceptor has it too when
+    its owner enabled UART3, but only an Interceptor has /proc/pse.
     """
     dev_pse = Path("/dev/pse")
     dev_ttyama3 = Path("/dev/ttyAMA3")
@@ -155,16 +157,16 @@ async def _detect_from_pse_interface() -> BoardType | None:
         _LOGGER.info("Detected Cruiser board via /dev/pse symlink")
         return BoardType.CRUISER
 
+    if await asyncio.to_thread(proc_pse.exists):
+        _LOGGER.info("Detected Interceptor board via /proc/pse")
+        return BoardType.INTERCEPTOR
+
     if await asyncio.to_thread(dev_ttyama3.exists):
         _LOGGER.info(
             "Detected Cruiser board via /dev/ttyAMA3 "
             "(Docker resolves /dev/pse symlink to the real device)"
         )
         return BoardType.CRUISER
-
-    if await asyncio.to_thread(proc_pse.exists):
-        _LOGGER.info("Detected Interceptor board via /proc/pse")
-        return BoardType.INTERCEPTOR
 
     return None
 
@@ -230,7 +232,7 @@ async def detect_board_type() -> BoardType:
 
     1. /proc/device-tree/chosen/board (DT property, backward compat)
     2. /boot/firmware/config.txt dtoverlay (set by exaviz-dkms)
-    3. /dev/pse (Cruiser) vs /proc/pse (Interceptor)
+    3. /dev/pse (Cruiser) vs /proc/pse (Interceptor), then /dev/ttyAMA3 (Cruiser)
 
     Returns:
         BoardType enum value
@@ -253,7 +255,7 @@ async def detect_board_type() -> BoardType:
     _LOGGER.warning(
         "Board type could not be determined. Checked: "
         "/proc/device-tree/chosen/board, /boot/firmware/config.txt, "
-        "/dev/pse and /proc/pse. Is exaviz-dkms installed?"
+        "/dev/pse, /proc/pse and /dev/ttyAMA3. Is exaviz-dkms installed?"
     )
     return BoardType.UNKNOWN
 
@@ -383,7 +385,8 @@ async def detect_all_poe_systems() -> dict:
     count them as separate onboard ports.
 
     On a Cruiser, the poe0-poe7 interfaces are true onboard DSA ports and
-    power data comes from the ESP32 (/dev/pse).  No addon boards exist.
+    power data comes from the ESP32 (/dev/pse).  A Cruiser's add-on board
+    has no /proc/pse either; its ports are more poe interfaces.
 
     Returns:
         Dictionary with board type, add-on boards, and onboard ports
