@@ -179,8 +179,7 @@ that runs Home Assistant does not need the Exaviz packages.
 - Each new pairing creates a new token, and the board holds at most 20. After pairing again,
   revoke the old token on the board; Home Assistant shows its id.
 - If the board moves to a new address, use Reconfigure on the Exaviz integration. Home Assistant
-  may then ask you to compare the fingerprint and pair again, for example if the certificate
-  changed too.
+  may then ask you to compare the fingerprint and pair again.
 - If the board's serial number changed, delete the integration and add it again. The default
   entity ids stay the same; renames you made in Home Assistant must be made again.
 - A port whose readings stop updating shows as unavailable. The PoE card currently shows such a
