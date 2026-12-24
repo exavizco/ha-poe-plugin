@@ -239,6 +239,10 @@ def _parse_esp32_line(line: str) -> dict[str, Any] | None:
         return None
     
     pse_num, port_num, state, poe_class, power_str, voltage_str, current_str, limit_str, temp_str, error = match.groups()
+    # The ESP32 writes "power-on"; the coordinator, entities and card all
+    # expect "power on" (as read_pse_port_status does for add-on boards).
+    if state == "power-on":
+        state = "power on"
     
     try:
         voltage_volts = float(voltage_str) if voltage_str != '?' else 0.0
