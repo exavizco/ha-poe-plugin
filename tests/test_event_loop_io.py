@@ -191,5 +191,5 @@ async def test_single_port_esp32_stream_touches_the_filesystem_off_the_loop(boar
     with patch_module_asyncio(poe_readers, create_subprocess_exec=_fake_exec()), \
          loop_io_recorder() as on_loop:
         data = await poe_readers._try_read_cruiser_pse_data(4)
-    assert data["state"] == "power-on"
+    assert data["state"] == "power on"
     assert on_loop == []
