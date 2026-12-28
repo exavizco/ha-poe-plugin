@@ -223,12 +223,14 @@ rule does not yet cover a Cruiser whose 4 built-in
 ports are not PoE ports, or a 4-port Cruiser with the add-on board when 8 or fewer
 of its ports are found at startup. In those cases some add-on ports can still be
 switched, and switching one, or its readings, may belong to another port.
-The other way round, while only 9 to 12 ports are found on an 8-port Cruiser with the add-on
-board, `poe4` to `poe7` are treated as add-on ports: they cannot be switched, and their readings
-are estimates.
 Otherwise, with Home Assistant on the Cruiser itself, the readings of its add-on board's ports are estimates
 from the network link: all of their PoE readings (power, voltage, current, class, status, powered
 and plugged).
+
+The read-only rule can also cover built-in ports. When only 9 to 12 ports are found at startup on
+an 8-port Cruiser with the add-on board, `poe4` to `poe7` are treated as add-on ports: they cannot
+be switched or reset, and their readings are estimates. Reloading the integration once all the
+ports are present restores them.
 
 ## Removing the integration
 
