@@ -66,4 +66,7 @@ async def test_powered_onboard_port_at_zero_current_shows_plugged(hass, raw_boar
 async def test_switched_off_onboard_port_still_shows_disabled(hass, raw_board):
     """The controller may still deliver after the link is set down."""
     assert hass.states.get("sensor.onboard_port6_current").attributes["status"] == "disabled"
+    # This sensor is the port's power in watts. The controller's 48.126 V x 0.050 A is
+    # kept while the link is down; without its line the fallback reports 0.0.
+    assert hass.states.get("sensor.onboard_port6_current").state == "2.41"
     assert hass.states.get("switch.onboard_port6").state == "off"
