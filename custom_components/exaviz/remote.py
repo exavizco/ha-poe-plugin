@@ -469,10 +469,12 @@ class RemoteClient:
         # Only an exact SCOPE_CONTROL is acted on, so a long scope is cut and still pairs.
         reply["scope"] = reply["scope"][:MAX_BOARD_STRING_CHARS]
         # The user revokes this id on the board by name, so it is refused, not cut.
-        # A blank token or id counts as missing.
+        # A blank token or id counts as missing. Lengths are checked before the
+        # per-character check, which runs on the event loop.
         if (
             not reply["token"].strip()
             or not reply["token_id"].strip()
+            or len(reply["token"]) > MAX_BOARD_STRING_CHARS
             or len(reply["token_id"]) > MAX_BOARD_STRING_CHARS
             or any(
                 map(_is_unprintable, reply["token"] + reply["token_id"] + reply["scope"])
@@ -488,8 +490,9 @@ class RemoteClient:
 
 
 def _is_unprintable(char: str) -> bool:
-    """True for Unicode category C: control, format, surrogate, unassigned."""
-    return unicodedata.category(char).startswith("C")
+    """True for Unicode category C, and for line and paragraph separators."""
+    category = unicodedata.category(char)
+    return category.startswith("C") or category in ("Zl", "Zp")
 
 
 def board_text(value: Any) -> str | None:
