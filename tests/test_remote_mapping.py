@@ -640,10 +640,10 @@ def test_renewed_fingerprint_is_stored_only_for_the_same_pairing(
         update.assert_not_called()
 
 
-def test_43_a_repeated_port_keeps_its_first_entry():
+def test_43_a_repeated_port_keeps_its_last_entry():
     body = poe()
     first = body["ports"][0]
     body["ports"].append({**first, "class": 0, "state": "disabled"})
     port = by_port(map_ports(body, switch(), DATE, None))[0]
-    assert port["poe_class"] == "4"
-    assert port["enabled"] is True
+    assert port["poe_class"] == "0"
+    assert port["enabled"] is False

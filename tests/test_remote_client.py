@@ -577,7 +577,7 @@ async def test_43_board_serial_blank_or_too_long_is_a_protocol_error(board, sess
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("serial", ["CRU-1\n", "A\x00B", "\u202eCRU-1", "CRU\u2028-1", "CRU\u2029-1"])
+@pytest.mark.parametrize("serial", ["CRU-1\n", "A\x00B", "\u202eCRU-1", "CRU\u2028-1", "CRU\u2029-1", "CRU-1\ufe0f", "CRU\u00a0-1"])
 async def test_43_board_serial_with_unprintable_characters_is_a_protocol_error(
     board, session, serial
 ):
@@ -590,7 +590,7 @@ async def test_43_board_serial_with_unprintable_characters_is_a_protocol_error(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("key", ["token", "token_id", "scope"])
-@pytest.mark.parametrize("char", ["\n", "\u202e", "\ud800", "\u2028"])
+@pytest.mark.parametrize("char", ["\n", "\u202e", "\ud800", "\u2028", "\u0301"])
 async def test_43_pair_reply_with_unprintable_characters_is_a_protocol_error(
     board, session, key, char
 ):
