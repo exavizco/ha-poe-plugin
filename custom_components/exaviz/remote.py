@@ -466,16 +466,19 @@ class RemoteClient:
             for key in ("token", "token_id", "scope", "serial")
         ):
             raise ProtocolError("POST /ha/pair: incomplete reply")
+        # Only an exact SCOPE_CONTROL is acted on, so a long scope is cut and still pairs.
+        reply["scope"] = reply["scope"][:MAX_BOARD_STRING_CHARS]
         # The user revokes this id on the board by name, so it is refused, not cut.
         # A blank token or id counts as missing.
         if (
             not reply["token"].strip()
             or not reply["token_id"].strip()
             or len(reply["token_id"]) > MAX_BOARD_STRING_CHARS
+            or any(
+                map(_is_unprintable, reply["token"] + reply["token_id"] + reply["scope"])
+            )
         ):
             raise ProtocolError("POST /ha/pair: incomplete reply")
-        # Only an exact SCOPE_CONTROL is acted on, so a long scope is cut and still pairs.
-        reply["scope"] = reply["scope"][:MAX_BOARD_STRING_CHARS]
         return reply
 
     async def port_action(self, pse: int, index: int, action: str) -> None:
@@ -492,9 +495,12 @@ def _is_unprintable(char: str) -> bool:
 def board_text(value: Any) -> str | None:
     """Board-supplied text: unprintable characters dropped, trimmed, capped.
 
-    None for a value that is not text or has nothing left.
+    None for a value that is not text or has nothing left. Only the first
+    2 * MAX_BOARD_STRING_CHARS characters are read: the check runs per
+    character on the event loop, and a value can be nearly MAX_BODY_BYTES.
     """
     if isinstance(value, str):
+        value = value.strip()[: 2 * MAX_BOARD_STRING_CHARS]
         value = "".join(c for c in value if not _is_unprintable(c)).strip()
         if value:
             return value[:MAX_BOARD_STRING_CHARS]
@@ -692,6 +698,8 @@ def map_ports(
             if shown not in _WARNED_PORT_NAMES and len(_WARNED_PORT_NAMES) < _MAX_WARNED_PORT_NAMES:
                 _WARNED_PORT_NAMES.add(shown)
                 _LOGGER.warning("Skipping board port %r: unknown name or address", shown)
+            continue
+        if number in ports:  # one entry per port bounds the work per poll
             continue
         interface = f"poe{number}"
         link = links.get(name) or links.get(interface) or {}

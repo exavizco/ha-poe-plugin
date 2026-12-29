@@ -588,6 +588,23 @@ async def test_43_board_serial_with_unprintable_characters_is_a_protocol_error(
         await client(session, board, pin=board.cert.sha256).get_board()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["token", "token_id", "scope"])
+@pytest.mark.parametrize("char", ["\n", "\u202e", "\ud800"])
+async def test_43_pair_reply_with_unprintable_characters_is_a_protocol_error(
+    board, session, key, char
+):
+    reply = case("pair_201")
+    reply["body"][key] = f"poe{char}control"
+    board.reply("POST", "/ha/pair", reply)
+    with pytest.raises(ProtocolError, match="incomplete reply"):
+        await client(session, board, pin=board.cert.sha256).pair("ABCD-EFGH")
+
+
+def test_43_board_text_reads_a_bounded_part_of_a_long_value():
+    assert board_text("\x00" * 512 + "x") is None
+
+
 def test_43_board_text_drops_unprintable_characters():
     assert board_text(" \x00Living\nRoom\u202e ") == "LivingRoom"
     assert board_text("\u202e \x00") is None
