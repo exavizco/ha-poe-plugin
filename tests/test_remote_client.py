@@ -28,6 +28,7 @@ from custom_components.exaviz.remote import (
     RemoteClient,
     TooManyAttempts,
     UnsupportedContract,
+    board_text,
 )
 
 from .fake_board import FakeBoard, case, make_cert
@@ -573,6 +574,24 @@ async def test_43_board_serial_blank_or_too_long_is_a_protocol_error(board, sess
     board.reply("GET", "/board", {"status": 200, "body": body})
     with pytest.raises(ProtocolError):
         await client(session, board, pin=board.cert.sha256).get_board()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("serial", ["CRU-1\n", "A\x00B", "\u202eCRU-1"])
+async def test_43_board_serial_with_unprintable_characters_is_a_protocol_error(
+    board, session, serial
+):
+    body = case("board")["body"]
+    body["serial"] = serial
+    board.reply("GET", "/board", {"status": 200, "body": body})
+    with pytest.raises(ProtocolError):
+        await client(session, board, pin=board.cert.sha256).get_board()
+
+
+def test_43_board_text_drops_unprintable_characters():
+    assert board_text(" \x00Living\nRoom\u202e ") == "LivingRoom"
+    assert board_text("\u202e \x00") is None
+    assert board_text("\x00" * 10 + "n" * 300) == "n" * 256
 
 
 @pytest.mark.asyncio

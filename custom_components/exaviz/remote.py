@@ -17,6 +17,7 @@ import math
 import os
 import re
 import ssl
+import unicodedata
 from collections.abc import Callable
 from datetime import datetime
 from email.utils import parsedate_to_datetime
@@ -418,6 +419,7 @@ class RemoteClient:
             not isinstance(serial, str)
             or not serial.strip()
             or len(serial) > MAX_BOARD_STRING_CHARS
+            or any(map(_is_unprintable, serial))
         ):
             raise ProtocolError("GET /board: no usable serial")
         return board
@@ -482,21 +484,28 @@ class RemoteClient:
         await self._request("POST", f"/poe/ports/{pse}/{index}/{action}")
 
 
-def board_text(value: Any) -> str | None:
-    """Board-supplied text, trimmed and cut to MAX_BOARD_STRING_CHARS.
+def _is_unprintable(char: str) -> bool:
+    """True for Unicode category C: control, format, surrogate, unassigned."""
+    return unicodedata.category(char).startswith("C")
 
-    None for a value that is not text or is blank.
+
+def board_text(value: Any) -> str | None:
+    """Board-supplied text: unprintable characters dropped, trimmed, capped.
+
+    None for a value that is not text or has nothing left.
     """
-    if isinstance(value, str) and (value := value.strip()):
-        return value[:MAX_BOARD_STRING_CHARS]
+    if isinstance(value, str):
+        value = "".join(c for c in value if not _is_unprintable(c)).strip()
+        if value:
+            return value[:MAX_BOARD_STRING_CHARS]
     return None
 
 
 def map_board(board: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """GET /board -> (board_type, system_info).
 
-    Empty values and values that are not text are left out; text is trimmed
-    and cut to MAX_BOARD_STRING_CHARS.
+    Empty values and values that are not text are left out; text is cleaned
+    by board_text.
     """
     info: dict[str, Any] = {}
     for theirs, ours in _BOARD_INFO_KEYS.items():
