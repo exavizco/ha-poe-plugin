@@ -17,6 +17,7 @@ import math
 import os
 import re
 import ssl
+import unicodedata
 from collections.abc import Callable
 from datetime import datetime
 from email.utils import parsedate_to_datetime
@@ -416,8 +417,9 @@ class RemoteClient:
         # The serial becomes the entry's unique id, so it is refused, not cut. Blank counts as missing.
         if (
             not isinstance(serial, str)
-            or not serial.strip()
             or len(serial) > MAX_BOARD_STRING_CHARS
+            or not serial.strip()
+            or not _is_plain_ascii(serial)
         ):
             raise ProtocolError("GET /board: no usable serial")
         return board
@@ -464,16 +466,19 @@ class RemoteClient:
             for key in ("token", "token_id", "scope", "serial")
         ):
             raise ProtocolError("POST /ha/pair: incomplete reply")
-        # The user revokes this id on the board by name, so it is refused, not cut.
-        # A blank token or id counts as missing.
-        if (
-            not reply["token"].strip()
-            or not reply["token_id"].strip()
-            or len(reply["token_id"]) > MAX_BOARD_STRING_CHARS
-        ):
-            raise ProtocolError("POST /ha/pair: incomplete reply")
         # Only an exact SCOPE_CONTROL is acted on, so a long scope is cut and still pairs.
         reply["scope"] = reply["scope"][:MAX_BOARD_STRING_CHARS]
+        # The user revokes this id on the board by name, so it is refused, not cut.
+        # A blank token or id counts as missing. Lengths are checked first, so a
+        # huge value is never read on the event loop.
+        if (
+            len(reply["token"]) > MAX_BOARD_STRING_CHARS
+            or len(reply["token_id"]) > MAX_BOARD_STRING_CHARS
+            or not reply["token"].strip()
+            or not reply["token_id"].strip()
+            or not all(_is_plain_ascii(reply[key]) for key in ("token", "token_id", "scope"))
+        ):
+            raise ProtocolError("POST /ha/pair: incomplete reply")
         return reply
 
     async def port_action(self, pse: int, index: int, action: str) -> None:
@@ -482,21 +487,37 @@ class RemoteClient:
         await self._request("POST", f"/poe/ports/{pse}/{index}/{action}")
 
 
-def board_text(value: Any) -> str | None:
-    """Board-supplied text, trimmed and cut to MAX_BOARD_STRING_CHARS.
+def _is_plain_ascii(value: str) -> bool:
+    """True for printable ASCII, the only form an identifier or token may take."""
+    return value.isascii() and value.isprintable()
 
-    None for a value that is not text or is blank.
+
+def _is_unprintable(char: str) -> bool:
+    """True for Unicode category C, and for line and paragraph separators."""
+    category = unicodedata.category(char)
+    return category.startswith("C") or category in ("Zl", "Zp")
+
+
+def board_text(value: Any) -> str | None:
+    """Board-supplied text: unprintable characters dropped, trimmed, capped.
+
+    None for a value that is not text or has nothing left. Only the first
+    2 * MAX_BOARD_STRING_CHARS characters are read: the check runs per
+    character on the event loop, and a value can be nearly MAX_BODY_BYTES.
     """
-    if isinstance(value, str) and (value := value.strip()):
-        return value[:MAX_BOARD_STRING_CHARS]
+    if isinstance(value, str):
+        value = value[: 2 * MAX_BOARD_STRING_CHARS]
+        value = "".join(c for c in value if not _is_unprintable(c)).strip()
+        if value:
+            return value[:MAX_BOARD_STRING_CHARS]
     return None
 
 
 def map_board(board: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """GET /board -> (board_type, system_info).
 
-    Empty values and values that are not text are left out; text is trimmed
-    and cut to MAX_BOARD_STRING_CHARS.
+    Empty values and values that are not text are left out; text is cleaned
+    by board_text.
     """
     info: dict[str, Any] = {}
     for theirs, ours in _BOARD_INFO_KEYS.items():
@@ -656,7 +677,8 @@ def map_ports(
     if not isinstance(devices, dict):
         devices = {}
     ports: dict[int, dict[str, Any]] = {}
-    for wire in _entries(poe_body):
+    # Last entry first: it wins, and each port is then built only once.
+    for wire in reversed(_entries(poe_body)):
         name = wire.get("name")
         number = _port_number(name, board_type) if isinstance(name, str) else None
         pse, index = wire.get("pse"), wire.get("index")
@@ -683,6 +705,8 @@ def map_ports(
             if shown not in _WARNED_PORT_NAMES and len(_WARNED_PORT_NAMES) < _MAX_WARNED_PORT_NAMES:
                 _WARNED_PORT_NAMES.add(shown)
                 _LOGGER.warning("Skipping board port %r: unknown name or address", shown)
+            continue
+        if number in ports:
             continue
         interface = f"poe{number}"
         link = links.get(name) or links.get(interface) or {}

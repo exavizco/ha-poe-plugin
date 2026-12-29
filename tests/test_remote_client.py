@@ -28,6 +28,7 @@ from custom_components.exaviz.remote import (
     RemoteClient,
     TooManyAttempts,
     UnsupportedContract,
+    board_text,
 )
 
 from .fake_board import FakeBoard, case, make_cert
@@ -573,6 +574,51 @@ async def test_43_board_serial_blank_or_too_long_is_a_protocol_error(board, sess
     board.reply("GET", "/board", {"status": 200, "body": body})
     with pytest.raises(ProtocolError):
         await client(session, board, pin=board.cert.sha256).get_board()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("serial", ["CRU-1\n", "A\x00B", "\u202eCRU-1", "CRU\u2028-1", "CRU\u2029-1", "CRU-1\ufe0f", "CRU\u00a0-1"])
+async def test_43_board_serial_with_unprintable_characters_is_a_protocol_error(
+    board, session, serial
+):
+    body = case("board")["body"]
+    body["serial"] = serial
+    board.reply("GET", "/board", {"status": 200, "body": body})
+    with pytest.raises(ProtocolError):
+        await client(session, board, pin=board.cert.sha256).get_board()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["token", "token_id", "scope"])
+@pytest.mark.parametrize("char", ["\n", "\u202e", "\ud800", "\u2028", "\u0301"])
+async def test_43_pair_reply_with_unprintable_characters_is_a_protocol_error(
+    board, session, key, char
+):
+    reply = case("pair_201")
+    reply["body"][key] = f"poe{char}control"
+    board.reply("POST", "/ha/pair", reply)
+    with pytest.raises(ProtocolError, match="incomplete reply"):
+        await client(session, board, pin=board.cert.sha256).pair("ABCD-EFGH")
+
+
+@pytest.mark.asyncio
+async def test_43_pair_reply_with_a_long_token_is_a_protocol_error(board, session):
+    reply = case("pair_201")
+    reply["body"]["token"] = "a" * 257
+    board.reply("POST", "/ha/pair", reply)
+    with pytest.raises(ProtocolError, match="incomplete reply"):
+        await client(session, board, pin=board.cert.sha256).pair("ABCD-EFGH")
+
+
+def test_43_board_text_reads_a_bounded_part_of_a_long_value():
+    assert board_text("\x00" * 512 + "x") is None
+
+
+def test_43_board_text_drops_unprintable_characters():
+    assert board_text(" \x00Living\nRoom\u202e ") == "LivingRoom"
+    assert board_text("\u202e \x00") is None
+    assert board_text("Living\u2028Room\u2029") == "LivingRoom"
+    assert board_text("\x00" * 10 + "n" * 300) == "n" * 256
 
 
 @pytest.mark.asyncio
