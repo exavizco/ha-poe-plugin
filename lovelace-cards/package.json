@@ -57,7 +57,7 @@
   },
   "private": true,
   "overrides": {
-    "minimatch": "^11.0.10",
+    "minimatch": "^11.0.25",
     "serialize-javascript": "^7.1.4"
   }
 }
