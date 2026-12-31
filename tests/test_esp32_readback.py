@@ -257,7 +257,9 @@ class Port:
         self.calls.append(f"link {action}")
         return True
 
-    async def confirms(self, pse_num: int, port_num: int, enabled: bool) -> bool:
+    async def confirms(
+        self, pse_num: int, port_num: int, enabled: bool, written: bool = True
+    ) -> bool:
         assert (pse_num, port_num) == (1, 0)
         self.calls.append("read back")
         return self.enabled is enabled
@@ -326,19 +328,22 @@ async def test_reset_reads_both_commands_back(port, message, calls):
 async def test_reset_cancelled_while_reading_back_turns_the_port_on():
     """Shutdown can cancel the cycle itself while it waits for "disabled"."""
     port, reading = Port(), asyncio.Event()
+    confirms = port.confirms
 
-    async def confirms(*_args) -> bool:
-        reading.set()
-        await asyncio.Event().wait()
+    async def blocks_once(*args) -> bool:
+        if not reading.is_set():
+            reading.set()
+            await asyncio.Event().wait()
+        return await confirms(*args)
 
-    port.confirms = confirms
+    port.confirms = blocks_once
     with port.patched():
         cycle = asyncio.ensure_future(_button()._power_cycle_onboard_port())
         await asyncio.wait_for(reading.wait(), 5)
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await cycle
-    assert port.calls == ["disable-port 1 0", "enable-port 1 0", "enable-port 1 0"]
+    assert port.calls == ["disable-port 1 0", *ON_STEP]
     assert port.enabled
 
 
@@ -378,10 +383,111 @@ async def test_reset_cancelled_with_a_lost_command_and_a_stuck_link():
         cycle = asyncio.ensure_future(_button()._power_cycle_onboard_port())
         await asyncio.wait_for(waiting.wait(), 5)
         cycle.cancel()
-        with pytest.raises(HomeAssistantError, match="did not stop"):
+        with pytest.raises(asyncio.CancelledError):
             await cycle
-    assert port.calls == [*OFF_STEP, "link down", *ON_STEP[:2], "link up"]
+    assert port.calls == [*OFF_STEP, "link down", *ON_STEP[:2], "link up", "read back"]
     assert port.enabled
+
+
+@pytest.mark.parametrize("stage", ["disable", "read off", "link down", "read on"])
+@pytest.mark.parametrize("lost", [2, 99], ids=["both-lost", "all-lost"])
+@pytest.mark.asyncio
+async def test_reset_cancelled_with_both_turn_ons_lost_reads_back_and_retries(
+    stage, lost, caplog
+):
+    """At every step: a port still off is turned on again, or that is logged."""
+    port, held = Port("enable-port", times=lost), asyncio.Event()
+
+    def held_once(when, call):
+        async def held_call(*args):
+            result = await call(*args)
+            if when(*args) and not held.is_set():
+                held.set()
+                await asyncio.Event().wait()
+            return result
+        return held_call
+
+    port.send = held_once(
+        lambda command: stage == "disable" and command.startswith("disable"), port.send
+    )
+    port.link = held_once(lambda _port, action: f"link {action}" == stage, port.link)
+    port.confirms = held_once(
+        lambda *args: stage == ("read on" if args[2] else "read off"), port.confirms
+    )
+    with port.patched():
+        cycle = asyncio.ensure_future(_button()._power_cycle_onboard_port())
+        await asyncio.wait_for(held.wait(), 5)
+        cycle.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(cycle, 5)
+    assert port.calls[-4:] == ["read back", *ON_STEP]
+    assert port.enabled is (lost == 2)
+    assert ("did not turn port poe0 back on" in caplog.text) is (lost == 99)
+
+
+@pytest.mark.asyncio
+async def test_reset_cancelled_before_it_cut_the_power_sends_nothing():
+    """The port may be off on purpose, so it is not turned on or read."""
+    port, checking = Port(enabled=False), asyncio.Event()
+
+    async def blocked(_interface: str) -> bool:
+        checking.set()
+        await asyncio.Event().wait()
+
+    button = _button()
+    button._power_cut = True  # left by an earlier cycle
+    with port.patched(), patch("custom_components.exaviz.button._ip_link_blocked", blocked):
+        cycle = asyncio.ensure_future(button._power_cycle_onboard_port())
+        await asyncio.wait_for(checking.wait(), 5)
+        cycle.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await cycle
+    assert port.calls == []
+
+
+@pytest.mark.parametrize("action", ["turn_on", "turn_off"])
+@pytest.mark.parametrize("landed", [True, False])
+@pytest.mark.asyncio
+async def test_switch_write_that_timed_out_is_read_back(action, landed):
+    """The write reports a failure, but the port's state decides."""
+    turn_on = action == "turn_on"
+    port = Port(enabled=turn_on is landed)
+
+    async def times_out(command: str) -> bool:
+        port.calls.append(command)
+        return False
+
+    port.send = times_out
+    switch = ExavizPoEPortSwitch(_coordinator(), "onboard", 0, "e")
+    raises = (
+        contextlib.nullcontext() if landed
+        else pytest.raises(HomeAssistantError, match="did not (en|dis)able port poe0")
+    )
+    with port.patched(), raises:
+        await getattr(switch, f"async_{action}")()
+    assert "read back" in port.calls
+    assert ("link down" in port.calls) is (landed and not turn_on)
+
+
+@pytest.mark.asyncio
+async def test_reset_whose_turn_on_writes_time_out_but_land_succeeds():
+    port = Port()
+    send = port.send
+
+    async def lands_late(command: str) -> bool:
+        await send(command)
+        return command.startswith("disable-port")
+
+    port.send = lands_late
+    with port.patched():
+        await _button().async_press()
+    assert port.calls == RESET
+
+
+@pytest.mark.asyncio
+async def test_a_failed_write_with_an_unknown_state_is_a_failure(tmp_path):
+    with _esp32(tmp_path, FakeEsp32(then_end=True)):
+        assert await esp32_port_confirms(1, 0, True, False) is False
 
 
 @pytest.mark.parametrize("failing", [2, 3], ids=["first", "second"])
@@ -427,11 +533,11 @@ async def test_reset_cancelled_while_checking_the_power_leaves_it_on():
     port, reading = Port("enable-port", times=1), asyncio.Event()
     confirms = port.confirms
 
-    async def blocks_on_enable(pse_num, port_num, enabled) -> bool:
-        if enabled:
+    async def blocks_on_enable(pse_num, port_num, enabled, written=True) -> bool:
+        if enabled and not reading.is_set():
             reading.set()
             await asyncio.Event().wait()
-        return await confirms(pse_num, port_num, enabled)
+        return await confirms(pse_num, port_num, enabled, written)
 
     port.confirms = blocks_on_enable
     with port.patched():

@@ -520,13 +520,13 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
     async def _esp32_set_port(self, enabled: bool) -> bool:
         """Send enable-port or disable-port and read the port's state back.
 
-        False if the write failed or the ESP32 did not act on it.
+        False if the ESP32 did not act on it, or if the write failed and the
+        state cannot be read. A failed write may still have landed.
         """
         pse_num, pse_port = self._linux_port_to_esp32(self._port_number)
         command = "enable-port" if enabled else "disable-port"
-        if not await self._send_esp32_command(f"{command} {pse_num} {pse_port}"):
-            return False
-        return await esp32_port_confirms(pse_num, pse_port, enabled)
+        written = await self._send_esp32_command(f"{command} {pse_num} {pse_port}")
+        return await esp32_port_confirms(pse_num, pse_port, enabled, written)
 
     async def _esp32_disable_port(self) -> bool:
         """Cut the port's PoE power."""

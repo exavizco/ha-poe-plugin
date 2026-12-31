@@ -1202,14 +1202,17 @@ async def _read_all_esp32_data() -> dict[tuple[int, int], dict[str, Any]]:
     return esp32_data
 
 
-async def esp32_port_confirms(pse_num: int, port_num: int, enabled: bool) -> bool:
+async def esp32_port_confirms(
+    pse_num: int, port_num: int, enabled: bool, written: bool = True
+) -> bool:
     """Read a port's state back after enable-port or disable-port was written.
 
     The ESP32 does not acknowledge a command, but it prints every port's state
     about once a second. False when it still prints the old state, or prints
     nothing at all (it is not running). When its text cannot be read, or has
     no line for the port (another program reads the device too), nothing is
-    known: that is logged, and the command counts as done.
+    known: that is logged, and `written` (did the write succeed) is the
+    answer. A write that timed out may still have reached the ESP32.
     """
     try:
         lock = _esp32_read_lock()
@@ -1229,7 +1232,7 @@ async def esp32_port_confirms(pse_num: int, port_num: int, enabled: bool) -> boo
             "Could not read back whether the PoE controller %s port %d-%d",
             "enabled" if enabled else "disabled", pse_num, port_num,
         )
-    return confirmed is not False
+    return written if confirmed is None else confirmed
 
 
 async def _watch_esp32_port(pse_num: int, port_num: int, enabled: bool) -> bool | None:
