@@ -277,7 +277,7 @@
       "message": "La scrittura di {command} su {device} è scaduta o è stata annullata e non si è fermata. Lo stato della porta è sconosciuto."
     },
     "ip_link_not_ended": {
-      "message": "Un comando ip link precedente sulla porta {port} non è terminato. Lo stato del collegamento è sconosciuto, quindi non viene eseguito altro."
+      "message": "Un comando ip link precedente sulla porta {port} non è terminato. Lo stato del collegamento è sconosciuto, quindi su quella porta non viene eseguito altro."
     },
     "ip_link_not_stopped": {
       "message": "Il comando ip link set {port} {action} è scaduto o è stato annullato e non si è fermato. Lo stato del collegamento è sconosciuto."

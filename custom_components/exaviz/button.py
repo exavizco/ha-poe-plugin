@@ -297,6 +297,8 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
     async def _power_cycle_onboard_port_alone(self) -> None:
         """disable-port → link down → settle → link up → enable-port.
 
+        Both commands are read back; an ignored enable-port is sent once more.
+
         Bare chip 'reset' is forbidden (mass re-power of siblings). Once
         disable-port has returned, enable-port is always sent. A disable-port
         write that cannot be stopped raises at once and nothing follows it,
@@ -337,7 +339,19 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
                 HomeAssistantError, "port_not_disabled", port=interface
             )
 
-        went_off = link_up = False
+        try:
+            went_off = await esp32_port_confirms(pse_num, pse_port, False)
+        except BaseException:  # a cancel included: the port is off by now
+            await self._send_enable_port(pse_num, pse_port)
+            raise
+        if not went_off:
+            # Sent in case it acts late; on a port that is on it changes nothing.
+            await self._send_enable_port(pse_num, pse_port)
+            raise translated_error(
+                HomeAssistantError, "port_not_disabled", port=interface
+            )
+
+        link_up = False
         restored: bool | None = None
         try:
             await ExavizPoEPortSwitch._run_ip_link(interface, "down")
@@ -345,16 +359,13 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
                 "Port %s power cut for reset, waiting %d seconds...",
                 interface, RESET_POWER_OFF_SECONDS,
             )
-            # Read the state back during the wait, so it adds no time off.
-            went_off, _ = await asyncio.gather(
-                esp32_port_confirms(pse_num, pse_port, False),
-                asyncio.sleep(RESET_POWER_OFF_SECONDS),
-            )
+            await asyncio.sleep(RESET_POWER_OFF_SECONDS)
             link_up = await ExavizPoEPortSwitch._run_ip_link(interface, "up")
         except asyncio.CancelledError:
-            # Shutdown cancelled the wait. Power first, so a stuck `ip link`
-            # cannot keep the port off; then leave the link up too (the
-            # switch reads a downed link as "off").
+            # Shutdown cancelled the wait. Nothing is read back here: Home
+            # Assistant gives a cancelled task 5 s in all. Power first, so a
+            # stuck `ip link` cannot keep the port off; then leave the link
+            # up too (the switch reads a downed link as "off").
             # Set first: a restore write that will not stop raises, and
             # nothing may follow it, not even the restore in `finally`.
             restored = False
@@ -364,13 +375,14 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
         finally:
             if restored is None:
                 restored = await self._send_enable_port(pse_num, pse_port)
-        if not restored or not await esp32_port_confirms(pse_num, pse_port, True):
+        if restored and not await esp32_port_confirms(pse_num, pse_port, True):
+            # The command was lost: do not leave the port off without a second try.
+            restored = await self._send_enable_port(
+                pse_num, pse_port
+            ) and await esp32_port_confirms(pse_num, pse_port, True)
+        if not restored:
             raise translated_error(
                 HomeAssistantError, "reset_port_not_enabled", port=interface
-            )
-        if not went_off:
-            raise translated_error(
-                HomeAssistantError, "port_not_disabled", port=interface
             )
         if not link_up:
             raise translated_error(

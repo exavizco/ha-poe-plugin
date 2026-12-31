@@ -4,8 +4,8 @@ The serial write returning 0 says that the bytes were sent, not that the
 firmware acted. The firmware does not acknowledge a command, but prints every
 port's state about once a second, so the state is read back.
 
-The ESP32 here is a script that `cat`s nothing: a real subprocess prints
-lines in the firmware's format, through the real pipe and parser.
+In place of `cat <device>`, a real subprocess prints lines in the firmware's
+format, through the real pipe and parser.
 """
 from __future__ import annotations
 
@@ -118,6 +118,15 @@ async def test_only_an_early_old_state_is_not_held_against_the_command(tmp_path,
 
 
 @pytest.mark.asyncio
+async def test_an_old_state_after_the_first_second_is_a_failure(tmp_path):
+    """With the real timing: printed once a second, never the new state."""
+    fake = FakeEsp32(*[(wait, ON) for wait in (0, 1, 1, 1, 1)])
+    seconds, stale = poe_readers.ESP32_READBACK_SECONDS, poe_readers.ESP32_READBACK_STALE_SECONDS
+    with _esp32(tmp_path, fake, window=seconds, stale=stale):
+        assert await esp32_port_confirms(1, 0, False) is False
+
+
+@pytest.mark.asyncio
 async def test_no_cat_or_no_device_is_unknown(tmp_path):
     missing = MagicMock(exec=AsyncMock(side_effect=FileNotFoundError("cat")))
     with _esp32(tmp_path, missing):
@@ -188,13 +197,15 @@ def _coordinator() -> MagicMock:
 class Port:
     """poe0 behind an ESP32 that takes writes but may ignore a command."""
 
-    def __init__(self, ignores: str = "", enabled: bool = True) -> None:
-        self.ignores, self.enabled = ignores, enabled
+    def __init__(self, ignores: str = "", enabled: bool = True, times: int = 99) -> None:
+        self.ignores, self.enabled, self.times = ignores, enabled, times
         self.calls: list[str] = []
 
     async def send(self, command: str) -> bool:
         self.calls.append(command)
-        if command.split()[0] != self.ignores:
+        if command.split()[0] == self.ignores and self.times:
+            self.times -= 1
+        else:
             self.enabled = command.startswith("enable-port")
         return True  # the write itself went through
 
@@ -233,28 +244,55 @@ async def test_ignored_turn_on_fails():
     assert port.calls == ["link up", "enable-port 1 0", "read back"]
 
 
-RESET = ["disable-port 1 0", "link down", "read back", "link up", "enable-port 1 0", "read back"]
+OFF_STEP = ["disable-port 1 0", "read back"]
+ON_STEP = ["enable-port 1 0", "read back"]
+RESET = [*OFF_STEP, "link down", "link up", *ON_STEP]
+
+
+def _button() -> ExavizPoEPortResetButton:
+    button = ExavizPoEPortResetButton(_coordinator(), "onboard", 0, "e")
+    button.hass = MagicMock()
+    return button
 
 
 @pytest.mark.parametrize(
-    ("ignores", "message"),
+    ("port", "message", "calls"),
     [
-        ("", None),
-        ("disable-port", "did not disable port poe0"),
-        ("enable-port", "did not turn port poe0 back on"),
+        (Port(), None, RESET),
+        # No power cycle: the link is left alone.
+        (Port("disable-port"), "did not disable port poe0", [*OFF_STEP, "enable-port 1 0"]),
+        # A lost enable-port is sent once more, so the port is not left off.
+        (Port("enable-port", times=1), None, [*RESET, *ON_STEP]),
+        (Port("enable-port"), "did not turn port poe0 back on", [*RESET, *ON_STEP]),
     ],
+    ids=["acts", "ignores-off", "ignores-on-once", "ignores-on"],
 )
 @pytest.mark.asyncio
-async def test_reset_reads_both_commands_back(ignores, message):
-    """An ignored disable-port means no power cycle; the reset still ends
-    with the link up and enable-port sent."""
-    port = Port(ignores=ignores)
-    button = ExavizPoEPortResetButton(_coordinator(), "onboard", 0, "e")
-    button.hass = MagicMock()
+async def test_reset_reads_both_commands_back(port, message, calls):
     raises = (
         pytest.raises(HomeAssistantError, match=message)
         if message else contextlib.nullcontext()
     )
     with port.patched(), raises:
-        await button.async_press()
-    assert port.calls == RESET
+        await _button().async_press()
+    assert port.calls == calls
+
+
+@pytest.mark.asyncio
+async def test_reset_cancelled_while_reading_back_turns_the_port_on():
+    """Shutdown can cancel the cycle itself while it waits for "disabled"."""
+    port, reading = Port(), asyncio.Event()
+
+    async def confirms(*_args) -> bool:
+        reading.set()
+        await asyncio.Event().wait()
+
+    port.confirms = confirms
+    with port.patched():
+        cycle = asyncio.ensure_future(_button()._power_cycle_onboard_port())
+        await asyncio.wait_for(reading.wait(), 5)
+        cycle.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await cycle
+    assert port.calls == ["disable-port 1 0", "enable-port 1 0"]
+    assert port.enabled
