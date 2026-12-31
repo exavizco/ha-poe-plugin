@@ -57,6 +57,8 @@ ESP32_READBACK_SECONDS = 4
 ESP32_READBACK_STALE_SECONDS = 1
 # Seconds a read-back may wait for a running poll before it starts.
 ESP32_READBACK_LIMIT = 15
+# Seconds to wait for the read-back's killed `cat` to end.
+ESP32_READER_KILL_WAIT = 2
 
 # Per event loop: one reader of the serial device at a time. Two would each
 # get only part of the text.
@@ -1267,7 +1269,11 @@ async def _watch_esp32_port(pse_num: int, port_num: int, enabled: bool) -> bool 
             proc.kill()
         except ProcessLookupError:
             pass  # it ended already
-        await proc.wait()
+        # Bounded: the caller holds the lock the poll needs.
+        try:
+            await asyncio.wait_for(proc.wait(), ESP32_READER_KILL_WAIT)
+        except TimeoutError:
+            _LOGGER.warning("The ESP32 reader (pid %s) did not stop", proc.pid)
 
 
 async def read_all_onboard_ports(interfaces: list[str], switch_mode_discovery: bool = False) -> dict[str, dict[str, Any]]:

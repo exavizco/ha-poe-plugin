@@ -154,6 +154,30 @@ async def test_a_cancelled_read_back_stops_its_reader(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_a_reader_that_will_not_stop_does_not_keep_the_lock(tmp_path, caplog):
+    """The poll needs the lock; the result already read still counts."""
+    fake = FakeEsp32((0, OFF))
+    start = fake.exec
+
+    async def unkillable(*argv: str, **kwargs):
+        proc = await start(*argv, **kwargs)
+        stuck = MagicMock(stdout=proc.stdout, pid=proc.pid)
+        stuck.wait = asyncio.Event().wait
+        return stuck
+
+    fake.exec = unkillable
+    with _esp32(tmp_path, fake), patch.object(poe_readers, "ESP32_READER_KILL_WAIT", 0.1):
+        try:
+            assert await asyncio.wait_for(esp32_port_confirms(1, 0, False), 10) is True
+        finally:
+            for proc in fake.procs:
+                proc.kill()
+                await proc.wait()
+        assert not poe_readers._esp32_read_lock().locked()
+    assert "did not stop" in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_a_poll_and_a_read_back_take_turns(tmp_path):
     """Two readers of the serial device would each get part of the text."""
     fake = FakeEsp32((0, OFF))
@@ -221,6 +245,7 @@ class Port:
         self.calls: list[str] = []
 
     async def send(self, command: str) -> bool:
+        await asyncio.sleep(0)  # a real write yields too
         self.calls.append(command)
         if command.split()[0] == self.ignores and self.times:
             self.times -= 1
