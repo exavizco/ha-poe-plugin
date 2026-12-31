@@ -232,5 +232,124 @@
         "name": "Réinitialiser {port_name}"
       }
     }
+  },
+  "exceptions": {
+    "action_not_allowed": {
+      "message": "La carte n'a pas autorisé cette action. Appairez-la à nouveau avec le contrôle PoE."
+    },
+    "addon_link_not_changed": {
+      "message": "La liaison réseau du port {port} de la carte supplémentaire n'a pas pu être modifiée."
+    },
+    "addon_port_not_reported": {
+      "message": "La carte n'a pas signalé le port {port} de {poe_set}."
+    },
+    "addon_port_read_only": {
+      "message": "Le port {port} se trouve sur la carte supplémentaire, qui ne peut pas encore être contrôlée."
+    },
+    "board_detection_failed": {
+      "message": "La carte Exaviz n'a pas pu être détectée."
+    },
+    "board_not_answering": {
+      "message": "La carte n'a pas répondu."
+    },
+    "board_starting": {
+      "message": "La carte est encore en cours de démarrage. Réessayez dans quelques secondes."
+    },
+    "certificate_changed": {
+      "message": "Le certificat de la carte a changé."
+    },
+    "different_board": {
+      "message": "Une autre carte répond à cette adresse."
+    },
+    "disable_failed": {
+      "message": "Impossible de désactiver le port PoE {port} : {error}"
+    },
+    "enable_failed": {
+      "message": "Impossible d'activer le port PoE {port} : {error}"
+    },
+    "entity_not_found": {
+      "message": "{entity_id} n'existe pas."
+    },
+    "entity_unavailable": {
+      "message": "{entity_id} est indisponible (appairage en lecture seule, port de la carte supplémentaire ou carte qui ne répond pas)."
+    },
+    "esp32_write_not_stopped": {
+      "message": "L'écriture de {command} sur {device} a expiré ou a été annulée et ne s'est pas arrêtée. L'état du port est inconnu."
+    },
+    "ip_link_not_ended": {
+      "message": "Une commande ip link précédente sur le port {port} n'est pas terminée. L'état de la liaison est inconnu, rien d'autre n'y est donc exécuté."
+    },
+    "ip_link_not_stopped": {
+      "message": "La commande ip link set {port} {action} a expiré ou a été annulée et ne s'est pas arrêtée. L'état de la liaison est inconnu."
+    },
+    "ip_link_start_cancelled": {
+      "message": "La commande ip link set {port} {action} a été annulée pendant son lancement et ne s'est pas arrêtée. L'état de la liaison est inconnu."
+    },
+    "link_not_down": {
+      "message": "Le port {port} n'est plus alimenté, mais sa liaison réseau n'a pas été désactivée."
+    },
+    "link_not_up": {
+      "message": "Le port {port} est alimenté, mais sa liaison réseau n'a pas été activée."
+    },
+    "management_missing": {
+      "message": "Exaviz Management n'est pas installé sur la carte. Installez-le, puis rechargez l'intégration Exaviz."
+    },
+    "management_too_old": {
+      "message": "Mettez à jour Exaviz Management sur la carte, puis rechargez l'intégration Exaviz."
+    },
+    "no_ports_yet": {
+      "message": "La carte démarre et n'a pas encore de ports PoE."
+    },
+    "not_an_exaviz_port": {
+      "message": "{entity_id} n'est pas un port PoE Exaviz."
+    },
+    "pair_again": {
+      "message": "Appairez à nouveau Home Assistant avec la carte."
+    },
+    "pairing_read_only": {
+      "message": "Cet appairage est en lecture seule. Pour commander les ports, révoquez le jeton `{token_id}` sur la carte dans More > Home Assistant, lancez-y un nouvel appairage avec le contrôle PoE et saisissez le code lorsque Home Assistant le demande."
+    },
+    "pairing_revoked": {
+      "message": "La carte n'accepte plus cet appairage."
+    },
+    "poll_failed": {
+      "message": "Erreur lors de la récupération des données PoE : {error}"
+    },
+    "port_not_changed": {
+      "message": "La carte n'a pas pu modifier le port."
+    },
+    "port_not_disabled": {
+      "message": "Le contrôleur PoE n'a pas désactivé le port {port}."
+    },
+    "port_not_enabled": {
+      "message": "Le contrôleur PoE n'a pas activé le port {port}."
+    },
+    "port_not_reported": {
+      "message": "La carte n'a pas signalé le port {port}."
+    },
+    "remote_poll_failed": {
+      "message": "Erreur lors de la lecture de la carte : {error}"
+    },
+    "request_rejected": {
+      "message": "La carte a rejeté la requête."
+    },
+    "reset_failed": {
+      "message": "Impossible de réinitialiser le port PoE {port} : {error}"
+    },
+    "reset_ip_link_not_ended": {
+      "message": "Une commande ip link précédente sur le port {port} n'est pas terminée. Le port n'a pas été réinitialisé."
+    },
+    "reset_link_not_up": {
+      "message": "L'alimentation du port {port} a été coupée puis rétablie, mais sa liaison réseau n'a pas été réactivée."
+    },
+    "reset_not_supported": {
+      "message": "Le port {port} de la carte supplémentaire ne peut pas être réinitialisé."
+    },
+    "reset_port_not_enabled": {
+      "message": "Le contrôleur PoE n'a pas réactivé le port {port} après la réinitialisation."
+    },
+    "unreadable_data": {
+      "message": "La carte a envoyé des données que cette intégration ne peut pas lire."
+    }
   }
 }

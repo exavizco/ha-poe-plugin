@@ -232,5 +232,124 @@
         "name": "Redefinir {port_name}"
       }
     }
+  },
+  "exceptions": {
+    "action_not_allowed": {
+      "message": "A placa não permitiu esta ação. Faça o pareamento novamente com controle PoE."
+    },
+    "addon_link_not_changed": {
+      "message": "Não foi possível alterar o link de rede da porta {port} da placa adicional."
+    },
+    "addon_port_not_reported": {
+      "message": "A placa não informou a porta {port} de {poe_set}."
+    },
+    "addon_port_read_only": {
+      "message": "A porta {port} está na placa adicional, que ainda não pode ser controlada."
+    },
+    "board_detection_failed": {
+      "message": "Não foi possível detectar a placa Exaviz."
+    },
+    "board_not_answering": {
+      "message": "A placa não respondeu."
+    },
+    "board_starting": {
+      "message": "A placa ainda está iniciando. Tente novamente em alguns segundos."
+    },
+    "certificate_changed": {
+      "message": "O certificado da placa mudou."
+    },
+    "different_board": {
+      "message": "Outra placa responde neste endereço."
+    },
+    "disable_failed": {
+      "message": "Não foi possível desligar a porta PoE {port}: {error}"
+    },
+    "enable_failed": {
+      "message": "Não foi possível ligar a porta PoE {port}: {error}"
+    },
+    "entity_not_found": {
+      "message": "{entity_id} não existe."
+    },
+    "entity_unavailable": {
+      "message": "{entity_id} não está disponível (pareamento somente leitura, porta da placa adicional ou a placa não está respondendo)."
+    },
+    "esp32_write_not_stopped": {
+      "message": "A gravação de {command} em {device} expirou ou foi cancelada e não parou. O estado da porta é desconhecido."
+    },
+    "ip_link_not_ended": {
+      "message": "Um comando ip link anterior na porta {port} não terminou. O estado do link é desconhecido, por isso nada mais é executado nele."
+    },
+    "ip_link_not_stopped": {
+      "message": "O comando ip link set {port} {action} expirou ou foi cancelado e não parou. O estado do link é desconhecido."
+    },
+    "ip_link_start_cancelled": {
+      "message": "O comando ip link set {port} {action} foi cancelado durante o início e não parou. O estado do link é desconhecido."
+    },
+    "link_not_down": {
+      "message": "A porta {port} está sem energia, mas seu link de rede não foi desativado."
+    },
+    "link_not_up": {
+      "message": "A porta {port} está com energia, mas seu link de rede não foi ativado."
+    },
+    "management_missing": {
+      "message": "O Exaviz Management não está instalado na placa. Instale-o e recarregue a integração Exaviz."
+    },
+    "management_too_old": {
+      "message": "Atualize o Exaviz Management na placa e recarregue a integração Exaviz."
+    },
+    "no_ports_yet": {
+      "message": "A placa está iniciando e ainda não tem portas PoE."
+    },
+    "not_an_exaviz_port": {
+      "message": "{entity_id} não é uma porta PoE da Exaviz."
+    },
+    "pair_again": {
+      "message": "Faça novamente o pareamento do Home Assistant com a placa."
+    },
+    "pairing_read_only": {
+      "message": "Este pareamento é somente leitura. Para controlar as portas, revogue o token `{token_id}` na placa em More > Home Assistant, inicie lá um novo pareamento com controle PoE e digite o código quando o Home Assistant pedir."
+    },
+    "pairing_revoked": {
+      "message": "A placa não aceita mais este pareamento."
+    },
+    "poll_failed": {
+      "message": "Erro ao obter os dados PoE: {error}"
+    },
+    "port_not_changed": {
+      "message": "A placa não conseguiu alterar a porta."
+    },
+    "port_not_disabled": {
+      "message": "O controlador PoE não desligou a porta {port}."
+    },
+    "port_not_enabled": {
+      "message": "O controlador PoE não ligou a porta {port}."
+    },
+    "port_not_reported": {
+      "message": "A placa não informou a porta {port}."
+    },
+    "remote_poll_failed": {
+      "message": "Erro ao ler a placa: {error}"
+    },
+    "request_rejected": {
+      "message": "A placa rejeitou a solicitação."
+    },
+    "reset_failed": {
+      "message": "Não foi possível redefinir a porta PoE {port}: {error}"
+    },
+    "reset_ip_link_not_ended": {
+      "message": "Um comando ip link anterior na porta {port} não terminou. A porta não foi redefinida."
+    },
+    "reset_link_not_up": {
+      "message": "A porta {port} foi desligada e religada, mas seu link de rede não voltou."
+    },
+    "reset_not_supported": {
+      "message": "Não é possível redefinir a porta {port} da placa adicional."
+    },
+    "reset_port_not_enabled": {
+      "message": "O controlador PoE não religou a porta {port} após a redefinição."
+    },
+    "unreadable_data": {
+      "message": "A placa enviou dados que esta integração não consegue ler."
+    }
   }
 }

@@ -232,5 +232,124 @@
         "name": "{port_name}をリセット"
       }
     }
+  },
+  "exceptions": {
+    "action_not_allowed": {
+      "message": "ボードがこの操作を許可しませんでした。PoE制御を有効にして、もう一度ペアリングしてください。"
+    },
+    "addon_link_not_changed": {
+      "message": "アドオンボードのポート{port}のネットワークリンクを変更できませんでした。"
+    },
+    "addon_port_not_reported": {
+      "message": "ボードから{poe_set}のポート{port}の情報が届いていません。"
+    },
+    "addon_port_read_only": {
+      "message": "ポート{port}はアドオンボード上にあり、まだ制御できません。"
+    },
+    "board_detection_failed": {
+      "message": "Exavizボードを検出できませんでした。"
+    },
+    "board_not_answering": {
+      "message": "ボードが応答しませんでした。"
+    },
+    "board_starting": {
+      "message": "ボードはまだ起動中です。数秒後にもう一度お試しください。"
+    },
+    "certificate_changed": {
+      "message": "ボードの証明書が変更されました。"
+    },
+    "different_board": {
+      "message": "このアドレスでは別のボードが応答しています。"
+    },
+    "disable_failed": {
+      "message": "PoEポート{port}をオフにできませんでした: {error}"
+    },
+    "enable_failed": {
+      "message": "PoEポート{port}をオンにできませんでした: {error}"
+    },
+    "entity_not_found": {
+      "message": "{entity_id}は存在しません。"
+    },
+    "entity_unavailable": {
+      "message": "{entity_id}は利用できません（読み取り専用のペアリング、アドオンボードのポート、またはボードが応答していません）。"
+    },
+    "esp32_write_not_stopped": {
+      "message": "{device}への{command}の書き込みがタイムアウトまたはキャンセルされ、停止しませんでした。ポートの状態は不明です。"
+    },
+    "ip_link_not_ended": {
+      "message": "ポート{port}で以前のip linkコマンドがまだ終了していません。リンクの状態が不明なため、これ以上は実行しません。"
+    },
+    "ip_link_not_stopped": {
+      "message": "コマンドip link set {port} {action}がタイムアウトまたはキャンセルされ、停止しませんでした。リンクの状態は不明です。"
+    },
+    "ip_link_start_cancelled": {
+      "message": "コマンドip link set {port} {action}は起動中にキャンセルされ、停止しませんでした。リンクの状態は不明です。"
+    },
+    "link_not_down": {
+      "message": "ポート{port}の電源はオフですが、ネットワークリンクが無効になりませんでした。"
+    },
+    "link_not_up": {
+      "message": "ポート{port}の電源はオンですが、ネットワークリンクが有効になりませんでした。"
+    },
+    "management_missing": {
+      "message": "ボードにExaviz Managementがインストールされていません。インストールしてから、Exaviz統合を再読み込みしてください。"
+    },
+    "management_too_old": {
+      "message": "ボードのExaviz Managementを更新してから、Exaviz統合を再読み込みしてください。"
+    },
+    "no_ports_yet": {
+      "message": "ボードは起動中で、PoEポートはまだありません。"
+    },
+    "not_an_exaviz_port": {
+      "message": "{entity_id}はExavizのPoEポートではありません。"
+    },
+    "pair_again": {
+      "message": "Home Assistantをボードともう一度ペアリングしてください。"
+    },
+    "pairing_read_only": {
+      "message": "このペアリングは読み取り専用です。ポートを切り替えるには、ボードのMore > Home Assistantでトークン`{token_id}`を取り消し、そこでPoE制御を有効にした新しいペアリングを開始して、Home Assistantに求められたらコードを入力してください。"
+    },
+    "pairing_revoked": {
+      "message": "ボードはこのペアリングを受け付けなくなりました。"
+    },
+    "poll_failed": {
+      "message": "PoEデータの取得中にエラーが発生しました: {error}"
+    },
+    "port_not_changed": {
+      "message": "ボードはポートを変更できませんでした。"
+    },
+    "port_not_disabled": {
+      "message": "PoEコントローラーがポート{port}をオフにしませんでした。"
+    },
+    "port_not_enabled": {
+      "message": "PoEコントローラーがポート{port}をオンにしませんでした。"
+    },
+    "port_not_reported": {
+      "message": "ボードからポート{port}の情報が届いていません。"
+    },
+    "remote_poll_failed": {
+      "message": "ボードの読み取り中にエラーが発生しました: {error}"
+    },
+    "request_rejected": {
+      "message": "ボードが要求を拒否しました。"
+    },
+    "reset_failed": {
+      "message": "PoEポート{port}をリセットできませんでした: {error}"
+    },
+    "reset_ip_link_not_ended": {
+      "message": "ポート{port}で以前のip linkコマンドがまだ終了していません。ポートはリセットされませんでした。"
+    },
+    "reset_link_not_up": {
+      "message": "ポート{port}の電源は入れ直されましたが、ネットワークリンクが復帰しませんでした。"
+    },
+    "reset_not_supported": {
+      "message": "アドオンボードのポート{port}はリセットできません。"
+    },
+    "reset_port_not_enabled": {
+      "message": "リセット後、PoEコントローラーがポート{port}をオンに戻しませんでした。"
+    },
+    "unreadable_data": {
+      "message": "ボードから、この統合では読み取れないデータが送信されました。"
+    }
   }
 }

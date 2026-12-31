@@ -25,6 +25,7 @@ import logging
 import re
 import subprocess
 import time
+import weakref
 from pathlib import Path
 from typing import Any
 
@@ -39,9 +40,34 @@ from .const import (
     ARP_SCAN_OUI_FILE,
 )
 from .device_identifier import enrich_device_info
-from .utils import esp32_port, first_addon_port, sudo_argv
+from .utils import esp32_port, first_addon_port, poe_port_number, sudo_argv
 
 _LOGGER = logging.getLogger(__name__)
+
+# A failed port's `error` text; the exception itself goes to the log.
+_READ_FAILED = "The port could not be read; see the Home Assistant log"
+
+# The ESP32's serial device: udev symlink, or the UART itself.
+ESP32_DEVICE_PATHS = (Path("/dev/pse"), Path("/dev/ttyAMA3"))
+
+# Seconds to watch the ESP32's port lines after a command. It prints every
+# port about once a second.
+ESP32_READBACK_SECONDS = 4
+# A line this soon after the command may have been printed before it.
+ESP32_READBACK_STALE_SECONDS = 1
+# Seconds a read-back may take in all, with its wait for a running poll.
+ESP32_READBACK_LIMIT = 15
+
+# Per event loop: one reader of the serial device at a time. Two would each
+# get only part of the text.
+_esp32_read_locks: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, asyncio.Lock
+] = weakref.WeakKeyDictionary()
+
+
+def _esp32_read_lock() -> asyncio.Lock:
+    """The running loop's turn to read the ESP32's serial device."""
+    return _esp32_read_locks.setdefault(asyncio.get_running_loop(), asyncio.Lock())
 
 
 def _unavailable_port(**overrides: Any) -> dict[str, Any]:
@@ -145,7 +171,7 @@ async def read_pse_port_status(pse_id: str, port_num: int) -> dict[str, Any]:
             return {
                 "available": False,
                 "state": "error",
-                "error": str(e),
+                "error": _READ_FAILED,
             }
         
         # Format: "0-0: power-on 0 15.50 47.9375 0.05950/0.80000 33.1250/150.0000"
@@ -210,7 +236,7 @@ async def read_pse_port_status(pse_id: str, port_num: int) -> dict[str, Any]:
         return {
             "available": False,
             "state": "error",
-            "error": str(ex),
+            "error": _READ_FAILED,
         }
 
 
@@ -840,12 +866,21 @@ async def read_network_port_status(interface: str, esp32_data_map: dict[tuple[in
     Returns:
         Dictionary with port status information
     """
+    port_num = poe_port_number(interface)
+    if port_num is None:
+        _log_unavailable(
+            f"interface {interface}", "%s is not a PoE port (poe0, poe1, ...)", interface
+        )
+        return {
+            "available": False,
+            "state": "error",
+            "error": f"{interface} is not a PoE port",
+        }
+
     try:
         sys_net_path = Path(f"/sys/class/net/{interface}")
         if not await asyncio.to_thread(sys_net_path.exists):
             return {"available": False, "state": "unavailable", "link_state": "down"}
-
-        port_num = int(interface.replace("poe", ""))
 
         # Resolve ESP32 power data
         real_power_data = None
@@ -886,7 +921,7 @@ async def read_network_port_status(interface: str, esp32_data_map: dict[tuple[in
             f"interface {interface}",
             "Failed to read network port status %s: %s", interface, ex,
         )
-        return {"available": False, "state": "error", "error": str(ex)}
+        return {"available": False, "state": "error", "error": _READ_FAILED}
 
 
 async def _get_connected_device_from_arp(interface: str) -> dict[str, str] | None:
@@ -1096,7 +1131,7 @@ async def read_all_addon_ports(pse_id: str, port_count: int = 8) -> dict[int, di
             port_data[port_num] = {
                 "available": False,
                 "state": "error",
-                "error": str(result),
+                "error": _READ_FAILED,
             }
         else:
             # Interceptor interface naming: poe{pse_num * 8 + port_num}
@@ -1165,6 +1200,69 @@ async def _read_all_esp32_data() -> dict[tuple[int, int], dict[str, Any]]:
     return esp32_data
 
 
+async def esp32_port_confirms(pse_num: int, port_num: int, enabled: bool) -> bool:
+    """Read a port's state back after enable-port or disable-port was written.
+
+    The ESP32 does not acknowledge a command, but it prints every port's state
+    about once a second. False when it still prints the old state, or prints
+    nothing at all (it is not running). When its text cannot be read, or has
+    no line for the port (another program reads the device too), nothing is
+    known: that is logged, and the command counts as done.
+    """
+    try:
+        async with asyncio.timeout(ESP32_READBACK_LIMIT), _esp32_read_lock():
+            confirmed = await _watch_esp32_port(pse_num, port_num, enabled)
+    except (OSError, ValueError, TimeoutError) as err:
+        # (ValueError: a line without an end.)
+        _LOGGER.debug("Reading back ESP32 port %d-%d failed: %r", pse_num, port_num, err)
+        confirmed = None
+    if confirmed is None:
+        _LOGGER.warning(
+            "Could not read back whether the PoE controller %s port %d-%d",
+            "enabled" if enabled else "disabled", pse_num, port_num,
+        )
+    return confirmed is not False
+
+
+async def _watch_esp32_port(pse_num: int, port_num: int, enabled: bool) -> bool | None:
+    """Watch the ESP32's text for the port's state; None if it does not tell."""
+    for device_path in ESP32_DEVICE_PATHS:
+        if await asyncio.to_thread(device_path.exists):
+            break
+    else:
+        return None
+
+    # The first poll has set the line up (stty) before any port entity exists.
+    proc = await asyncio.create_subprocess_exec(
+        "cat", str(device_path),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    heard = unchanged = False
+    try:
+        async with asyncio.timeout(ESP32_READBACK_SECONDS):
+            async for line in proc.stdout:
+                heard = True
+                port = _parse_esp32_line(line.decode(errors="ignore"))
+                if not port or (port["pse_num"], port["port_num"]) != (pse_num, port_num):
+                    continue
+                if port["enabled"] is enabled:
+                    return True
+                if loop.time() - started >= ESP32_READBACK_STALE_SECONDS:
+                    unchanged = True
+        return False if unchanged else None  # `cat` ended by itself
+    except TimeoutError:
+        return False if unchanged or not heard else None
+    finally:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass  # it ended already
+        await proc.wait()
+
+
 async def read_all_onboard_ports(interfaces: list[str], switch_mode_discovery: bool = False) -> dict[str, dict[str, Any]]:
     """Read all onboard PoE network interfaces.
 
@@ -1179,7 +1277,8 @@ async def read_all_onboard_ports(interfaces: list[str], switch_mode_discovery: b
         Dictionary mapping interface name to port status
     """
     # Read all ESP32 data in one pass
-    esp32_data_map = await _read_all_esp32_data()
+    async with _esp32_read_lock():
+        esp32_data_map = await _read_all_esp32_data()
 
     # Now read network status for each interface (can be parallel)
     # An add-on board port gets no ESP32 data: it would be another port's.
@@ -1187,7 +1286,9 @@ async def read_all_onboard_ports(interfaces: list[str], switch_mode_discovery: b
     tasks = [
         read_network_port_status(
             interface,
-            esp32_data_map if int(interface.removeprefix("poe")) < first_addon else {},
+            esp32_data_map
+            if (number := poe_port_number(interface)) is not None and number < first_addon
+            else {},
             switch_mode_discovery,
         )
         for interface in interfaces
@@ -1205,7 +1306,7 @@ async def read_all_onboard_ports(interfaces: list[str], switch_mode_discovery: b
             port_data[interface] = {
                 "available": False,
                 "state": "error",
-                "error": str(result),
+                "error": _READ_FAILED,
             }
         else:
             port_data[interface] = result

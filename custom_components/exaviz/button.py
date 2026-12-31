@@ -20,6 +20,8 @@ from .switch import (
     _ip_link_lock,
     _port_action_lock,
 )
+from .poe_readers import esp32_port_confirms
+from .utils import translated_error
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,8 +35,9 @@ RESET_POWER_OFF_SECONDS = 3
 # How long Home Assistant's stop, or an unload of the entry, waits for a
 # running reset, and then for a stuck one to turn the port back on once
 # cancelled. A healthy reset takes the power-off wait plus a few serial
-# writes (each capped at 7 s) and `ip link` runs, which normally return at
-# once. A reset whose `ip link` steps hang (each capped at 14 s, plus a
+# writes (each capped at 7 s), reading the port's state back (normally one
+# or two seconds, capped at 15 s) and `ip link` runs, which normally return
+# at once. A reset whose `ip link` steps hang (each capped at 14 s, plus a
 # wait for the port's turn) can outlast the first wait; it is then
 # cancelled, and its cancel path turns the power on before any `ip link`.
 # A reset can first wait for a switch action or an earlier reset on the
@@ -202,8 +205,9 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
             )
             return
         if self._is_addon_board:
-            raise HomeAssistantError(
-                f"Reset is not supported on add-on board port {self._poe_set}:{self._port_number}"
+            raise translated_error(
+                HomeAssistantError, "reset_not_supported",
+                port=f"{self._poe_set}:{self._port_number}",
             )
         try:
             await self._reset_onboard_port()
@@ -211,8 +215,9 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
             raise
         except Exception as ex:
             # Raise so the UI and automations see the failure.
-            raise HomeAssistantError(
-                f"Could not reset PoE port {self._poe_set}:{self._port_number}: {ex}"
+            raise translated_error(
+                HomeAssistantError, "reset_failed",
+                port=f"{self._poe_set}:{self._port_number}", error=str(ex),
             ) from ex
         finally:
             await self.coordinator.async_request_refresh()
@@ -298,8 +303,8 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
         since it may still land. An `ip link` that cannot be stopped raises
         the same way: enable-port still follows (the serial port is not
         involved), but no other `ip link`, so a stuck `down` cannot land
-        after the `up`. Raises HomeAssistantError when the port does not end
-        up powered with its link up.
+        after the `up`. Raises HomeAssistantError when the ESP32 did not act
+        on a command, or the port does not end up powered with its link up.
         """
         interface = f"poe{self._port_number}"
         pse_num, pse_port = ExavizPoEPortSwitch._linux_port_to_esp32(
@@ -310,9 +315,8 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
         async with _ip_link_lock(interface):
             if await _ip_link_blocked(interface):
                 # Its `ip link` steps would be refused: do not blip the power.
-                raise HomeAssistantError(
-                    f"An earlier ip link on port {interface} has not ended; "
-                    "the port was not reset"
+                raise translated_error(
+                    HomeAssistantError, "reset_ip_link_not_ended", port=interface
                 )
             try:
                 disabled = await ExavizPoEPortSwitch._send_esp32_command(
@@ -329,11 +333,11 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
             # A timed-out write may still have landed, so turn the port back
             # on to be sure; on a port that stayed on this changes nothing.
             await self._send_enable_port(pse_num, pse_port)
-            raise HomeAssistantError(
-                f"The PoE controller did not disable port {interface}"
+            raise translated_error(
+                HomeAssistantError, "port_not_disabled", port=interface
             )
 
-        link_up = False
+        went_off = link_up = False
         restored: bool | None = None
         try:
             await ExavizPoEPortSwitch._run_ip_link(interface, "down")
@@ -341,7 +345,11 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
                 "Port %s power cut for reset, waiting %d seconds...",
                 interface, RESET_POWER_OFF_SECONDS,
             )
-            await asyncio.sleep(RESET_POWER_OFF_SECONDS)
+            # Read the state back during the wait, so it adds no time off.
+            went_off, _ = await asyncio.gather(
+                esp32_port_confirms(pse_num, pse_port, False),
+                asyncio.sleep(RESET_POWER_OFF_SECONDS),
+            )
             link_up = await ExavizPoEPortSwitch._run_ip_link(interface, "up")
         except asyncio.CancelledError:
             # Shutdown cancelled the wait. Power first, so a stuck `ip link`
@@ -356,13 +364,17 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
         finally:
             if restored is None:
                 restored = await self._send_enable_port(pse_num, pse_port)
-        if not restored:
-            raise HomeAssistantError(
-                f"The PoE controller did not turn port {interface} back on after the reset"
+        if not restored or not await esp32_port_confirms(pse_num, pse_port, True):
+            raise translated_error(
+                HomeAssistantError, "reset_port_not_enabled", port=interface
+            )
+        if not went_off:
+            raise translated_error(
+                HomeAssistantError, "port_not_disabled", port=interface
             )
         if not link_up:
-            raise HomeAssistantError(
-                f"Port {interface} was power-cycled, but its network link did not come back up"
+            raise translated_error(
+                HomeAssistantError, "reset_link_not_up", port=interface
             )
 
         _LOGGER.info("Successfully reset PoE port %s", interface)

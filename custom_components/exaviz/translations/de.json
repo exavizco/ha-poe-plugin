@@ -232,5 +232,124 @@
         "name": "{port_name} Zurücksetzen"
       }
     }
+  },
+  "exceptions": {
+    "action_not_allowed": {
+      "message": "Das Board hat diese Aktion nicht erlaubt. Koppeln Sie es erneut mit PoE-Steuerung."
+    },
+    "addon_link_not_changed": {
+      "message": "Die Netzwerkverbindung von Port {port} auf dem Add-on-Board konnte nicht geändert werden."
+    },
+    "addon_port_not_reported": {
+      "message": "Das Board hat {poe_set} Port {port} nicht gemeldet."
+    },
+    "addon_port_read_only": {
+      "message": "Port {port} befindet sich auf dem Add-on-Board, das noch nicht gesteuert werden kann."
+    },
+    "board_detection_failed": {
+      "message": "Das Exaviz-Board konnte nicht erkannt werden."
+    },
+    "board_not_answering": {
+      "message": "Das Board hat nicht geantwortet."
+    },
+    "board_starting": {
+      "message": "Das Board startet noch. Versuchen Sie es in einigen Sekunden erneut."
+    },
+    "certificate_changed": {
+      "message": "Das Zertifikat des Boards hat sich geändert."
+    },
+    "different_board": {
+      "message": "Unter dieser Adresse antwortet ein anderes Board."
+    },
+    "disable_failed": {
+      "message": "PoE-Port {port} konnte nicht ausgeschaltet werden: {error}"
+    },
+    "enable_failed": {
+      "message": "PoE-Port {port} konnte nicht eingeschaltet werden: {error}"
+    },
+    "entity_not_found": {
+      "message": "{entity_id} existiert nicht."
+    },
+    "entity_unavailable": {
+      "message": "{entity_id} ist nicht verfügbar (Kopplung nur mit Lesezugriff, Port auf dem Add-on-Board oder das Board antwortet nicht)."
+    },
+    "esp32_write_not_stopped": {
+      "message": "Das Schreiben von {command} auf {device} hat zu lange gedauert oder wurde abgebrochen und ließ sich nicht beenden. Der Zustand des Ports ist unbekannt."
+    },
+    "ip_link_not_ended": {
+      "message": "Ein früherer Befehl ip link auf Port {port} ist noch nicht beendet. Der Zustand der Verbindung ist unbekannt, daher wird dort nichts weiter ausgeführt."
+    },
+    "ip_link_not_stopped": {
+      "message": "Der Befehl ip link set {port} {action} hat zu lange gedauert oder wurde abgebrochen und ließ sich nicht beenden. Der Zustand der Verbindung ist unbekannt."
+    },
+    "ip_link_start_cancelled": {
+      "message": "Der Befehl ip link set {port} {action} wurde beim Start abgebrochen und ließ sich nicht beenden. Der Zustand der Verbindung ist unbekannt."
+    },
+    "link_not_down": {
+      "message": "Port {port} ist stromlos, aber seine Netzwerkverbindung wurde nicht deaktiviert."
+    },
+    "link_not_up": {
+      "message": "Port {port} wird mit Strom versorgt, aber seine Netzwerkverbindung wurde nicht aktiviert."
+    },
+    "management_missing": {
+      "message": "Exaviz Management ist auf dem Board nicht installiert. Installieren Sie es und laden Sie dann die Exaviz-Integration neu."
+    },
+    "management_too_old": {
+      "message": "Aktualisieren Sie Exaviz Management auf dem Board und laden Sie dann die Exaviz-Integration neu."
+    },
+    "no_ports_yet": {
+      "message": "Das Board startet und hat noch keine PoE-Ports."
+    },
+    "not_an_exaviz_port": {
+      "message": "{entity_id} ist kein Exaviz-PoE-Port."
+    },
+    "pair_again": {
+      "message": "Koppeln Sie Home Assistant erneut mit dem Board."
+    },
+    "pairing_read_only": {
+      "message": "Diese Kopplung hat nur Lesezugriff. Um Ports zu schalten, widerrufen Sie das Token `{token_id}` auf dem Board unter More > Home Assistant, starten Sie dort eine neue Kopplung mit PoE-Steuerung und geben Sie den Code ein, wenn Home Assistant danach fragt."
+    },
+    "pairing_revoked": {
+      "message": "Das Board akzeptiert diese Kopplung nicht mehr."
+    },
+    "poll_failed": {
+      "message": "Fehler beim Abrufen der PoE-Daten: {error}"
+    },
+    "port_not_changed": {
+      "message": "Das Board konnte den Port nicht ändern."
+    },
+    "port_not_disabled": {
+      "message": "Der PoE-Controller hat Port {port} nicht ausgeschaltet."
+    },
+    "port_not_enabled": {
+      "message": "Der PoE-Controller hat Port {port} nicht eingeschaltet."
+    },
+    "port_not_reported": {
+      "message": "Das Board hat Port {port} nicht gemeldet."
+    },
+    "remote_poll_failed": {
+      "message": "Fehler beim Lesen des Boards: {error}"
+    },
+    "request_rejected": {
+      "message": "Das Board hat die Anfrage abgelehnt."
+    },
+    "reset_failed": {
+      "message": "PoE-Port {port} konnte nicht zurückgesetzt werden: {error}"
+    },
+    "reset_ip_link_not_ended": {
+      "message": "Ein früherer Befehl ip link auf Port {port} ist noch nicht beendet. Der Port wurde nicht zurückgesetzt."
+    },
+    "reset_link_not_up": {
+      "message": "Port {port} wurde aus- und wieder eingeschaltet, aber seine Netzwerkverbindung wurde nicht wieder aktiviert."
+    },
+    "reset_not_supported": {
+      "message": "Port {port} auf dem Add-on-Board kann nicht zurückgesetzt werden."
+    },
+    "reset_port_not_enabled": {
+      "message": "Der PoE-Controller hat Port {port} nach dem Zurücksetzen nicht wieder eingeschaltet."
+    },
+    "unreadable_data": {
+      "message": "Das Board hat Daten gesendet, die diese Integration nicht lesen kann."
+    }
   }
 }

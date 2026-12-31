@@ -265,7 +265,7 @@ class TestProcPse:
 
         assert result["available"] is False
         assert result["state"] == "error"
-        assert "timed out" in result["error"]
+        assert result["error"] == poe_readers._READ_FAILED
         assert "Failed to read /proc/pse" in caplog.text
 
     @pytest.mark.asyncio
@@ -561,7 +561,7 @@ class TestReadAllOnboardPorts:
             ports = await read_all_onboard_ports(["poe0", "poe1"])
 
         assert ports["poe0"]["state"] == "power on"
-        assert ports["poe1"] == {"available": False, "state": "error", "error": "sysfs vanished"}
+        assert ports["poe1"] == {"available": False, "state": "error", "error": poe_readers._READ_FAILED}
         assert "Failed to read interface poe1" in caplog.text
 
 
@@ -741,8 +741,34 @@ class TestOnboardResult:
             result = await read_network_port_status("poeX", {})
         assert result["available"] is False
         assert result["state"] == "error"
-        assert "invalid literal" in result["error"]
-        assert "Failed to read network port status poeX" in caplog.text
+        assert result["error"] == "poeX is not a PoE port"
+        assert "poeX is not a PoE port" in caplog.text
+        assert "invalid literal" not in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_unexpected_failure_keeps_its_text_out_of_the_port(self, root, caplog):
+        """The exception's own text belongs in the log, not in the port's data."""
+        _make_iface(root, "poe1")
+        with patch.object(
+            poe_readers, "_read_link_state", AsyncMock(side_effect=RuntimeError("[Errno 5] x"))
+        ), caplog.at_level(logging.WARNING):
+            result = await read_network_port_status("poe1", {})
+        assert result == {
+            "available": False, "state": "error", "error": poe_readers._READ_FAILED,
+        }
+        assert "[Errno 5] x" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_bad_interface_name_does_not_fail_the_other_ports(self, root):
+        _make_iface(root, "poe1")
+        fake = FakeExec({("ip", "neigh"): (b"", 0)})
+        with patch.object(poe_readers, "_read_all_esp32_data", AsyncMock(return_value={})), \
+             patch_module_asyncio(poe_readers, create_subprocess_exec=fake):
+            ports = await read_all_onboard_ports(["eth0", "poe1"])
+        assert ports["poe1"]["available"] is True
+        assert ports["eth0"] == {
+            "available": False, "state": "error", "error": "eth0 is not a PoE port",
+        }
 
     @pytest.mark.asyncio
     async def test_bosch_found_on_silent_port(self, root):

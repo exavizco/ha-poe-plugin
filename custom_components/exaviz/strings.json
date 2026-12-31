@@ -232,5 +232,124 @@
         "name": "Reset {port_name}"
       }
     }
+  },
+  "exceptions": {
+    "action_not_allowed": {
+      "message": "The board did not allow this action. Pair again with PoE control."
+    },
+    "addon_link_not_changed": {
+      "message": "The network link of add-on board port {port} could not be changed."
+    },
+    "addon_port_not_reported": {
+      "message": "The board has not reported {poe_set} port {port}."
+    },
+    "addon_port_read_only": {
+      "message": "Port {port} is on the add-on board, which cannot be controlled yet."
+    },
+    "board_detection_failed": {
+      "message": "The Exaviz board could not be detected."
+    },
+    "board_not_answering": {
+      "message": "The board did not answer."
+    },
+    "board_starting": {
+      "message": "The board is still starting. Try again in a few seconds."
+    },
+    "certificate_changed": {
+      "message": "The board's certificate changed."
+    },
+    "different_board": {
+      "message": "A different board answers at this address."
+    },
+    "disable_failed": {
+      "message": "Could not disable PoE port {port}: {error}"
+    },
+    "enable_failed": {
+      "message": "Could not enable PoE port {port}: {error}"
+    },
+    "entity_not_found": {
+      "message": "{entity_id} does not exist."
+    },
+    "entity_unavailable": {
+      "message": "{entity_id} is unavailable (read-only pairing, add-on board port, or the board is not answering)."
+    },
+    "esp32_write_not_stopped": {
+      "message": "Writing {command} to {device} timed out or was cancelled and did not stop. The port's state is unknown."
+    },
+    "ip_link_not_ended": {
+      "message": "An earlier ip link on port {port} has not ended. The link's state is unknown, so nothing more is run on it."
+    },
+    "ip_link_not_stopped": {
+      "message": "The command ip link set {port} {action} timed out or was cancelled and did not stop. The link's state is unknown."
+    },
+    "ip_link_start_cancelled": {
+      "message": "The command ip link set {port} {action} was cancelled while it started and did not stop. The link's state is unknown."
+    },
+    "link_not_down": {
+      "message": "Port {port} power is off, but its network link did not go down."
+    },
+    "link_not_up": {
+      "message": "Port {port} power is on, but its network link did not come up."
+    },
+    "management_missing": {
+      "message": "Exaviz Management is not installed on the board. Install it, then reload the Exaviz integration."
+    },
+    "management_too_old": {
+      "message": "Update Exaviz Management on the board, then reload the Exaviz integration."
+    },
+    "no_ports_yet": {
+      "message": "The board is starting and has no PoE ports yet."
+    },
+    "not_an_exaviz_port": {
+      "message": "{entity_id} is not an Exaviz PoE port."
+    },
+    "pair_again": {
+      "message": "Pair Home Assistant with the board again."
+    },
+    "pairing_read_only": {
+      "message": "This pairing is read-only. To switch ports, revoke token `{token_id}` on the board in More > Home Assistant, start a new pairing there with PoE control, and enter the code when Home Assistant asks."
+    },
+    "pairing_revoked": {
+      "message": "The board no longer accepts this pairing."
+    },
+    "poll_failed": {
+      "message": "Error fetching PoE data: {error}"
+    },
+    "port_not_changed": {
+      "message": "The board could not change the port."
+    },
+    "port_not_disabled": {
+      "message": "The PoE controller did not disable port {port}."
+    },
+    "port_not_enabled": {
+      "message": "The PoE controller did not enable port {port}."
+    },
+    "port_not_reported": {
+      "message": "The board has not reported port {port}."
+    },
+    "remote_poll_failed": {
+      "message": "Error reading the board: {error}"
+    },
+    "request_rejected": {
+      "message": "The board rejected the request."
+    },
+    "reset_failed": {
+      "message": "Could not reset PoE port {port}: {error}"
+    },
+    "reset_ip_link_not_ended": {
+      "message": "An earlier ip link on port {port} has not ended. The port was not reset."
+    },
+    "reset_link_not_up": {
+      "message": "Port {port} was power-cycled, but its network link did not come back up."
+    },
+    "reset_not_supported": {
+      "message": "Reset is not supported on add-on board port {port}."
+    },
+    "reset_port_not_enabled": {
+      "message": "The PoE controller did not turn port {port} back on after the reset."
+    },
+    "unreadable_data": {
+      "message": "The board sent data this integration cannot read."
+    }
   }
 }

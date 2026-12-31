@@ -16,7 +16,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .board_detector import BoardType
 from .const import DOMAIN
 from .coordinator import ExavizDataUpdateCoordinator
-from .utils import first_addon_port
+from .utils import first_addon_port, translated_error
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -143,9 +143,9 @@ class ExavizPoEBaseEntity(CoordinatorEntity):
     def _refuse_cruiser_addon_port(self) -> None:
         """Raise for a port of a Cruiser's add-on board, before anything is sent."""
         if self._is_cruiser_addon_port:
-            raise HomeAssistantError(
-                f"Port poe{self._port_number} is on the add-on board, "
-                "which cannot be controlled yet"
+            raise translated_error(
+                HomeAssistantError, "addon_port_read_only",
+                port=f"poe{self._port_number}",
             )
 
     def _get_port_data(self) -> dict[str, Any] | None:

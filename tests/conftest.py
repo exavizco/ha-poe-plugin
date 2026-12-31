@@ -3,7 +3,9 @@
 Home Assistant is not installed in the test venv, so we mock its modules
 at the sys.modules level before any custom_components imports occur.
 """
+import json
 import sys
+from pathlib import Path
 from typing import TypedDict
 from unittest.mock import MagicMock, AsyncMock
 
@@ -92,7 +94,6 @@ sys.modules["homeassistant.helpers.device_registry"].DeviceInfo = _StubDeviceInf
 sys.modules["homeassistant.helpers"].device_registry = sys.modules["homeassistant.helpers.device_registry"]
 sys.modules["homeassistant.helpers.update_coordinator"].CoordinatorEntity = _StubCoordinatorEntity
 sys.modules["homeassistant.helpers.update_coordinator"].DataUpdateCoordinator = _StubDataUpdateCoordinator
-sys.modules["homeassistant.helpers.update_coordinator"].UpdateFailed = Exception
 sys.modules["homeassistant.components.sensor"].SensorEntity = _StubEntity
 sys.modules["homeassistant.components.sensor"].SensorDeviceClass = MagicMock()
 sys.modules["homeassistant.components.sensor"].SensorStateClass = MagicMock()
@@ -103,8 +104,38 @@ sys.modules["homeassistant.components.binary_sensor"].BinarySensorDeviceClass = 
 sys.modules["homeassistant.components.button"].ButtonEntity = _StubEntity
 sys.modules["homeassistant.components.button"].ButtonDeviceClass = MagicMock()
 sys.modules["homeassistant.components.camera"].Camera = _StubEntity
+_EXCEPTIONS = json.loads(
+    (
+        Path(__file__).parents[1] / "custom_components" / "exaviz" / "strings.json"
+    ).read_text(encoding="utf-8")
+)["exceptions"]
+
+
 class _StubHomeAssistantError(Exception):
-    """Distinct class so pytest.raises(HomeAssistantError) means that class."""
+    """Distinct class so pytest.raises(HomeAssistantError) means that class.
+
+    Its text is the English message of its translation key, as in HA.
+    """
+
+    def __init__(
+        self, *args, translation_domain=None, translation_key=None,
+        translation_placeholders=None,
+    ):
+        if not args and translation_key:
+            message = _EXCEPTIONS[translation_key]["message"].rstrip(".")
+            args = (message.format(**translation_placeholders or {}),)
+        super().__init__(*args)
+        self.translation_domain = translation_domain
+        self.translation_key = translation_key
+        self.translation_placeholders = translation_placeholders
+
+
+class _StubUpdateFailed(_StubHomeAssistantError):
+    """A failed poll."""
+
+
+class _StubConfigEntryNotReady(_StubHomeAssistantError):
+    """Setup to be tried again."""
 
 
 class _StubServiceValidationError(_StubHomeAssistantError):
@@ -112,15 +143,16 @@ class _StubServiceValidationError(_StubHomeAssistantError):
 
 
 sys.modules["homeassistant.exceptions"].HomeAssistantError = _StubHomeAssistantError
-sys.modules["homeassistant.exceptions"].ConfigEntryNotReady = Exception
+sys.modules["homeassistant.helpers.update_coordinator"].UpdateFailed = _StubUpdateFailed
+sys.modules["homeassistant.exceptions"].ConfigEntryNotReady = _StubConfigEntryNotReady
 sys.modules["homeassistant.exceptions"].ServiceValidationError = _StubServiceValidationError
 
 
-class _StubConfigEntryAuthFailed(Exception):
+class _StubConfigEntryAuthFailed(_StubHomeAssistantError):
     """Distinct class so `except (ConfigEntryAuthFailed, ...)` works."""
 
 
-class _StubConfigEntryError(Exception):
+class _StubConfigEntryError(_StubHomeAssistantError):
     """Distinct class so `except (ConfigEntryError, ...)` works."""
 
 

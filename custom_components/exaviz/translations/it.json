@@ -232,5 +232,124 @@
         "name": "Ripristina {port_name}"
       }
     }
+  },
+  "exceptions": {
+    "action_not_allowed": {
+      "message": "La scheda non ha consentito questa azione. Abbinala di nuovo con il controllo PoE."
+    },
+    "addon_link_not_changed": {
+      "message": "Non è stato possibile modificare il collegamento di rete della porta {port} della scheda aggiuntiva."
+    },
+    "addon_port_not_reported": {
+      "message": "La scheda non ha segnalato la porta {port} di {poe_set}."
+    },
+    "addon_port_read_only": {
+      "message": "La porta {port} si trova sulla scheda aggiuntiva, che non può ancora essere controllata."
+    },
+    "board_detection_failed": {
+      "message": "Non è stato possibile rilevare la scheda Exaviz."
+    },
+    "board_not_answering": {
+      "message": "La scheda non ha risposto."
+    },
+    "board_starting": {
+      "message": "La scheda è ancora in fase di avvio. Riprova tra qualche secondo."
+    },
+    "certificate_changed": {
+      "message": "Il certificato della scheda è cambiato."
+    },
+    "different_board": {
+      "message": "A questo indirizzo risponde un'altra scheda."
+    },
+    "disable_failed": {
+      "message": "Impossibile spegnere la porta PoE {port}: {error}"
+    },
+    "enable_failed": {
+      "message": "Impossibile accendere la porta PoE {port}: {error}"
+    },
+    "entity_not_found": {
+      "message": "{entity_id} non esiste."
+    },
+    "entity_unavailable": {
+      "message": "{entity_id} non è disponibile (abbinamento in sola lettura, porta della scheda aggiuntiva o scheda che non risponde)."
+    },
+    "esp32_write_not_stopped": {
+      "message": "La scrittura di {command} su {device} è scaduta o è stata annullata e non si è fermata. Lo stato della porta è sconosciuto."
+    },
+    "ip_link_not_ended": {
+      "message": "Un comando ip link precedente sulla porta {port} non è terminato. Lo stato del collegamento è sconosciuto, quindi non viene eseguito altro."
+    },
+    "ip_link_not_stopped": {
+      "message": "Il comando ip link set {port} {action} è scaduto o è stato annullato e non si è fermato. Lo stato del collegamento è sconosciuto."
+    },
+    "ip_link_start_cancelled": {
+      "message": "Il comando ip link set {port} {action} è stato annullato durante l'avvio e non si è fermato. Lo stato del collegamento è sconosciuto."
+    },
+    "link_not_down": {
+      "message": "La porta {port} non è alimentata, ma il suo collegamento di rete non è stato disattivato."
+    },
+    "link_not_up": {
+      "message": "La porta {port} è alimentata, ma il suo collegamento di rete non è stato attivato."
+    },
+    "management_missing": {
+      "message": "Exaviz Management non è installato sulla scheda. Installalo, poi ricarica l'integrazione Exaviz."
+    },
+    "management_too_old": {
+      "message": "Aggiorna Exaviz Management sulla scheda, poi ricarica l'integrazione Exaviz."
+    },
+    "no_ports_yet": {
+      "message": "La scheda si sta avviando e non ha ancora porte PoE."
+    },
+    "not_an_exaviz_port": {
+      "message": "{entity_id} non è una porta PoE Exaviz."
+    },
+    "pair_again": {
+      "message": "Abbina di nuovo Home Assistant alla scheda."
+    },
+    "pairing_read_only": {
+      "message": "Questo abbinamento è in sola lettura. Per controllare le porte, revoca il token `{token_id}` sulla scheda in More > Home Assistant, avvia lì un nuovo abbinamento con il controllo PoE e inserisci il codice quando Home Assistant lo chiede."
+    },
+    "pairing_revoked": {
+      "message": "La scheda non accetta più questo abbinamento."
+    },
+    "poll_failed": {
+      "message": "Errore durante il recupero dei dati PoE: {error}"
+    },
+    "port_not_changed": {
+      "message": "La scheda non è riuscita a modificare la porta."
+    },
+    "port_not_disabled": {
+      "message": "Il controller PoE non ha spento la porta {port}."
+    },
+    "port_not_enabled": {
+      "message": "Il controller PoE non ha acceso la porta {port}."
+    },
+    "port_not_reported": {
+      "message": "La scheda non ha segnalato la porta {port}."
+    },
+    "remote_poll_failed": {
+      "message": "Errore durante la lettura della scheda: {error}"
+    },
+    "request_rejected": {
+      "message": "La scheda ha rifiutato la richiesta."
+    },
+    "reset_failed": {
+      "message": "Impossibile ripristinare la porta PoE {port}: {error}"
+    },
+    "reset_ip_link_not_ended": {
+      "message": "Un comando ip link precedente sulla porta {port} non è terminato. La porta non è stata ripristinata."
+    },
+    "reset_link_not_up": {
+      "message": "La porta {port} è stata spenta e riaccesa, ma il suo collegamento di rete non è stato riattivato."
+    },
+    "reset_not_supported": {
+      "message": "La porta {port} della scheda aggiuntiva non può essere ripristinata."
+    },
+    "reset_port_not_enabled": {
+      "message": "Il controller PoE non ha riacceso la porta {port} dopo il ripristino."
+    },
+    "unreadable_data": {
+      "message": "La scheda ha inviato dati che questa integrazione non può leggere."
+    }
   }
 }

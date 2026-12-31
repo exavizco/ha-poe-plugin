@@ -210,9 +210,11 @@ Settings > Devices & services > Exaviz > Configure:
 The port switches and reset buttons work with Home Assistant's own `switch` and `button` actions too.
 
 On a board running Home Assistant itself, a port action fails with an error that says which
-step failed when the command could not reach the PoE controller or the port's network link did
-not change. For a board on the network, the board carries out the command and Home Assistant
-shows any error it reports.
+step failed when the command could not reach the PoE controller, the controller did not act on it,
+or the port's network link did not change. Home Assistant reads the port's state back to check this,
+so an action can take a few seconds. If the state cannot be read, a warning goes to the log
+instead. For a board on the network, the board carries out the command and Home Assistant shows any
+error it reports.
 
 With Home Assistant on the board itself, ports on add-on PoE boards can be read but not switched
 or reset yet: their switches and reset buttons show as unavailable. This covers every port on an
