@@ -175,7 +175,8 @@ def _patch_button(esp32: dict[str, bool], link_rc: dict[str, int]):
     )
 
 
-FULL_RESET = ["disable-port 1 0", "link down", "link up", "enable-port 1 0"]
+# enable-port goes out twice, in case one is lost.
+FULL_RESET = ["disable-port 1 0", "link down", "link up", "enable-port 1 0", "enable-port 1 0"]
 
 
 @pytest.mark.asyncio
@@ -186,7 +187,7 @@ async def test_onboard_reset_fails_when_power_cut_fails():
         await button.async_press()
     # A timed-out disable may still have landed, so power is sent back on;
     # the link is not touched.
-    assert calls == ["disable-port 1 0", "enable-port 1 0"]
+    assert calls == ["disable-port 1 0", "enable-port 1 0", "enable-port 1 0"]
     button.coordinator.async_request_refresh.assert_awaited_once()
 
 
@@ -406,9 +407,9 @@ async def test_cycle_task_cancelled_at_shutdown_still_turns_the_port_on(cancel_a
         with pytest.raises(asyncio.CancelledError):
             await cycle
     # Power comes back first; after a cancelled settle the link follows.
-    tail = ["enable-port 1 0"] if cancel_at == "disable-port" else [
-        "enable-port 1 0", "link up", "enable-port 1 0",
-    ]
+    tail = ["enable-port 1 0", "enable-port 1 0"]
+    if cancel_at == "settle":
+        tail.append("link up")
     assert calls[-len(tail):] == tail
 
 
@@ -472,7 +473,9 @@ async def test_cancel_during_the_restore_write_resends_it(resend_result, caplog)
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await cycle
-    assert calls == ["disable-port 1 0", "enable-port 1 0", "enable-port 1 0"]
+    # The killed write, then both commands (or up to the one that will not stop).
+    resent = 1 if resend_result == "raises" else 2
+    assert calls == ["disable-port 1 0"] + ["enable-port 1 0"] * (1 + resent)
     assert ("Could not turn port poe0 back on" in caplog.text) is (resend_result != "ok")
 
 
@@ -537,9 +540,8 @@ async def test_cycle_cancelled_during_the_settle_turns_power_on_then_the_link():
         with pytest.raises(asyncio.CancelledError):
             await cycle
     # Power first, so a stuck `ip link` cannot keep the port off.
-    # Then once more: there is no time to read the first one back.
     assert calls == [
-        "disable-port 1 0", "link down", "enable-port 1 0", "link up", "enable-port 1 0",
+        "disable-port 1 0", "link down", "enable-port 1 0", "enable-port 1 0", "link up",
     ]
 
 
@@ -662,7 +664,7 @@ async def test_cancel_during_the_restore_write_with_the_real_write_path(tmp_path
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await cycle
-    assert written == ["disable-port 1 0", "enable-port 1 0"]
+    assert written == ["disable-port 1 0", "enable-port 1 0", "enable-port 1 0"]
     assert killed == ["enable-port 1 0"]  # the cancelled restore write was killed
 
 
@@ -748,7 +750,7 @@ async def test_reset_runs_no_link_up_while_a_hung_link_down_still_runs(tmp_path,
             cycle.cancel()
         with pytest.raises(HomeAssistantError, match="did not stop"):
             await asyncio.wait_for(cycle, timeout=10)
-        assert sent == ["disable-port 1 0", "enable-port 1 0"]
+        assert sent == ["disable-port 1 0", "enable-port 1 0", "enable-port 1 0"]
         assert [action for action, _ in hung.started] == ["down"]
         assert hung.ip_alive() == [True]
 
@@ -765,7 +767,6 @@ async def test_reset_cancelled_in_a_hung_link_down_brings_the_link_up_after_it_e
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(cycle, timeout=10)
-        # Sent twice: there is no time to read the first one back.
         assert sent == ["disable-port 1 0", "enable-port 1 0", "enable-port 1 0"]
         assert hung.started == [("down", False), ("up", False)]
 
@@ -808,7 +809,8 @@ async def test_no_ip_link_runs_on_a_port_while_an_earlier_one_is_stuck(tmp_path)
         with pytest.raises(HomeAssistantError, match="has not ended"):
             await switch.async_turn_on()
         assert [action for action, _ in hung.started] == ["down"]
-        assert sent == ["disable-port 1 0", "enable-port 1 0", "enable-port 1 0"]
+        # Two from the reset, one from the turn-on.
+        assert sent == ["disable-port 1 0"] + ["enable-port 1 0"] * 3
 
         hung.cleanup()  # the stuck `down` ends
         await asyncio.wait_for(_until_ended(hung.procs[0]), timeout=10)
@@ -843,7 +845,7 @@ async def test_reset_cancelled_while_ip_link_down_starts_runs_no_link_up(tmp_pat
         cycle.cancel()
         with pytest.raises(HomeAssistantError, match="cancelled while it started"):
             await asyncio.wait_for(cycle, timeout=10)
-        assert sent == ["disable-port 1 0", "enable-port 1 0"]
+        assert sent == ["disable-port 1 0", "enable-port 1 0", "enable-port 1 0"]
         hung.gate.set()
         await _within(lambda: hung.ip_pids)
         switch = _switch()
@@ -944,7 +946,7 @@ async def test_reset_waits_for_a_stuck_ip_link_being_stopped_before_cutting_powe
             await asyncio.wait_for(first, timeout=10)
         with pytest.raises(HomeAssistantError, match="was not reset"):
             await asyncio.wait_for(second, timeout=10)
-        assert sent == ["disable-port 1 0", "enable-port 1 0"]
+        assert sent == ["disable-port 1 0", "enable-port 1 0", "enable-port 1 0"]
 
 
 @pytest.mark.asyncio

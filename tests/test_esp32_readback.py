@@ -250,7 +250,8 @@ async def test_ignored_turn_on_fails():
 
 
 OFF_STEP = ["disable-port 1 0", "read back"]
-ON_STEP = ["enable-port 1 0", "read back"]
+# Sent twice at once, in case one is lost.
+ON_STEP = ["enable-port 1 0", "enable-port 1 0", "read back"]
 RESET = [*OFF_STEP, "link down", "link up", *ON_STEP]
 
 
@@ -265,10 +266,9 @@ def _button() -> ExavizPoEPortResetButton:
     [
         (Port(), None, RESET),
         # No power cycle: the link is left alone.
-        (Port("disable-port"), "did not disable port poe0", [*OFF_STEP, "enable-port 1 0"]),
-        # A lost enable-port is sent once more, so the port is not left off.
-        (Port("enable-port", times=1), None, [*RESET, *ON_STEP]),
-        (Port("enable-port"), "did not turn port poe0 back on", [*RESET, *ON_STEP]),
+        (Port("disable-port"), "did not disable port poe0", [*OFF_STEP, *ON_STEP[:2]]),
+        (Port("enable-port", times=1), None, RESET),
+        (Port("enable-port"), "did not turn port poe0 back on", RESET),
     ],
     ids=["acts", "ignores-off", "ignores-on-once", "ignores-on"],
 )
@@ -303,24 +303,68 @@ async def test_reset_cancelled_while_reading_back_turns_the_port_on():
     assert port.enabled
 
 
+@pytest.mark.parametrize(
+    ("lost", "message"), [(1, "did not stop"), (99, "did not turn port poe0 back on")]
+)
 @pytest.mark.asyncio
-async def test_reset_with_a_stuck_link_still_checks_the_power():
-    """The link step raises; a lost enable-port is still sent again."""
-    port = Port("enable-port", times=1)
+async def test_reset_with_a_stuck_link_still_checks_the_power(lost, message):
+    """The link step raises; a port that also stays off is the error shown."""
+    port = Port("enable-port", times=lost)
 
     async def link(_interface: str, action: str) -> bool:
         port.calls.append(f"link {action}")
         raise HomeAssistantError("did not stop")
 
     port.link = link
-    with port.patched(), pytest.raises(HomeAssistantError, match="did not stop"):
+    with port.patched(), pytest.raises(HomeAssistantError, match=message):
         await _button().async_press()
-    assert port.calls == [*OFF_STEP, "link down", *ON_STEP, *ON_STEP]
+    assert port.calls == [*OFF_STEP, "link down", *ON_STEP]
+    assert port.enabled is (lost == 1)
+
+
+@pytest.mark.asyncio
+async def test_reset_cancelled_with_a_lost_command_and_a_stuck_link():
+    """Both enable-port commands go out before the link step that hangs."""
+    port, waiting = Port("enable-port", times=1), asyncio.Event()
+
+    async def link(_interface: str, action: str) -> bool:
+        port.calls.append(f"link {action}")
+        if action == "down":
+            waiting.set()
+            await asyncio.Event().wait()
+        raise HomeAssistantError("did not stop")
+
+    port.link = link
+    with port.patched():
+        cycle = asyncio.ensure_future(_button()._power_cycle_onboard_port())
+        await asyncio.wait_for(waiting.wait(), 5)
+        cycle.cancel()
+        with pytest.raises(HomeAssistantError, match="did not stop"):
+            await cycle
+    assert port.calls == [*OFF_STEP, "link down", *ON_STEP[:2], "link up"]
     assert port.enabled
 
 
 @pytest.mark.asyncio
-async def test_reset_cancelled_while_checking_the_power_sends_it_again():
+async def test_reset_whose_first_turn_on_write_fails_sends_the_second():
+    port, writes = Port(), []
+    send = port.send
+
+    async def first_enable_fails(command: str) -> bool:
+        writes.append(command)
+        if command.startswith("enable-port") and len(writes) == 2:
+            return False
+        return await send(command)
+
+    port.send = first_enable_fails
+    with port.patched():
+        await _button().async_press()
+    assert writes == ["disable-port 1 0", "enable-port 1 0", "enable-port 1 0"]
+    assert port.enabled
+
+
+@pytest.mark.asyncio
+async def test_reset_cancelled_while_checking_the_power_leaves_it_on():
     port, reading = Port("enable-port", times=1), asyncio.Event()
     confirms = port.confirms
 

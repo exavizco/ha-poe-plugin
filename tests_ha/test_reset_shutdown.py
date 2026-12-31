@@ -24,7 +24,10 @@ from custom_components.exaviz.switch import ExavizPoEPortSwitch
 from .local_board import patch_local_board
 
 # poe1 is ESP32 PSE 1, port 1 on a Cruiser.
-FULL_RESET = ["disable-port 1 1", "poe1 down", "poe1 up", "enable-port 1 1"]
+# enable-port goes out twice, in case one is lost.
+FULL_RESET = [
+    "disable-port 1 1", "poe1 down", "poe1 up", "enable-port 1 1", "enable-port 1 1",
+]
 
 
 class SlowLinkHardware:
@@ -206,7 +209,9 @@ async def test_stop_waits_for_an_older_reset_still_running(hass, caplog):
         assert "Successfully reset PoE port poe1" in caplog.text
         assert "still running after final writes" not in caplog.text
         # The second ran only after the first had turned the port back on.
-        assert hardware.calls == FULL_RESET + ["disable-port 1 1", "enable-port 1 1"]
+        assert hardware.calls == FULL_RESET + [
+            "disable-port 1 1", "enable-port 1 1", "enable-port 1 1",
+        ]
         with pytest.raises(HomeAssistantError, match="did not disable port poe1"):
             await second
 
@@ -241,11 +246,11 @@ async def test_stop_turns_power_back_on_for_a_hung_reset(hass, caplog):
         # Without the bound, Home Assistant waits 100 s before moving on.
         assert time.monotonic() - started < 10
         assert hardware.calls == [
-            "disable-port 1 1", "poe1 down", "enable-port 1 1", "poe1 up",
+            "disable-port 1 1", "poe1 down", "enable-port 1 1", "enable-port 1 1", "poe1 up",
         ]
         # Turned on while the stop waited for the listener, not in the
         # last stage's 0.1 s.
-        assert stage_at_power_on == [CoreState.stopping]
+        assert stage_at_power_on == [CoreState.stopping] * 2
         assert "Reset of PoE port onboard:1 is stuck" in caplog.text
 
         # The cycle is still stuck in `ip link up`, with the power on. At
@@ -285,8 +290,7 @@ async def test_unload_turns_power_back_on_for_a_hung_reset(hass, caplog):
 
         assert entry.state is ConfigEntryState.NOT_LOADED
         assert hardware.calls == [
-            "disable-port 1 1", "poe1 down", "enable-port 1 1", "poe1 up",
-            "enable-port 1 1",  # once more, not read back
+            "disable-port 1 1", "poe1 down", "enable-port 1 1", "enable-port 1 1", "poe1 up",
         ]
         assert "Reset of PoE port onboard:1 is stuck" in caplog.text
         assert "did not complete in time" not in caplog.text
@@ -334,7 +338,7 @@ async def test_stop_during_an_unload_waits_for_the_reset(hass):
 
         assert hardware.calls == FULL_RESET
         # Not in the last stage's 0.1 s.
-        assert stage_at_power_on == [CoreState.stopping]
+        assert stage_at_power_on == [CoreState.stopping] * 2
         await asyncio.wait([press, unload])
 
 
@@ -356,7 +360,7 @@ async def test_stop_during_an_unload_cancels_a_hung_reset_once(hass, caplog):
         await hass.async_stop()
 
         assert hardware.calls == [
-            "disable-port 1 1", "poe1 down", "enable-port 1 1", "poe1 up",
+            "disable-port 1 1", "poe1 down", "enable-port 1 1", "enable-port 1 1", "poe1 up",
         ]
         assert caplog.text.count("Reset of PoE port onboard:1 is stuck") == 1
 
@@ -420,10 +424,10 @@ async def test_stop_turns_power_back_on_for_a_hung_reset_with_another_queued(has
         await hass.async_stop()
 
         assert hardware.calls == [
-            "disable-port 1 1", "poe1 down", "enable-port 1 1", "poe1 up",
+            "disable-port 1 1", "poe1 down", "enable-port 1 1", "enable-port 1 1", "poe1 up",
         ]
         # Turned on while the stop waited, not by the last stage's cancel.
-        assert stage_at_power_on == [CoreState.stopping]
+        assert stage_at_power_on == [CoreState.stopping] * 2
         # The older cycle is still stuck in `ip link up`, with the power on.
         stuck = _reset_cycles()
         assert len(stuck) == 1
