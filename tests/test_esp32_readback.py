@@ -108,13 +108,18 @@ async def test_an_unknown_state_is_logged_and_not_an_error(tmp_path, caplog, fak
     assert "Could not read back whether the PoE controller disabled port 1-0" in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("lines", "confirmed"),
+    [
+        ([(0, ON), (2, OFF)], True),
+        ([(0, OFF), (2, ON)], False),  # an early match proves nothing either
+    ],
+)
 @pytest.mark.asyncio
-async def test_only_an_early_old_state_is_not_held_against_the_command(tmp_path, caplog):
-    """A line right after the write may be older than the command."""
-    with _esp32(tmp_path, FakeEsp32((0, ON)), window=1, stale=1), \
-         caplog.at_level(logging.WARNING):
-        assert await esp32_port_confirms(1, 0, False) is True
-    assert "Could not read back" in caplog.text
+async def test_lines_right_after_the_write_do_not_count(tmp_path, lines, confirmed):
+    """They may be older than the command."""
+    with _esp32(tmp_path, FakeEsp32(*lines), window=4, stale=1):
+        assert await esp32_port_confirms(1, 0, False) is confirmed
 
 
 @pytest.mark.asyncio
@@ -294,5 +299,42 @@ async def test_reset_cancelled_while_reading_back_turns_the_port_on():
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await cycle
-    assert port.calls == ["disable-port 1 0", "enable-port 1 0"]
+    assert port.calls == ["disable-port 1 0", "enable-port 1 0", "enable-port 1 0"]
+    assert port.enabled
+
+
+@pytest.mark.asyncio
+async def test_reset_with_a_stuck_link_still_checks_the_power():
+    """The link step raises; a lost enable-port is still sent again."""
+    port = Port("enable-port", times=1)
+
+    async def link(_interface: str, action: str) -> bool:
+        port.calls.append(f"link {action}")
+        raise HomeAssistantError("did not stop")
+
+    port.link = link
+    with port.patched(), pytest.raises(HomeAssistantError, match="did not stop"):
+        await _button().async_press()
+    assert port.calls == [*OFF_STEP, "link down", *ON_STEP, *ON_STEP]
+    assert port.enabled
+
+
+@pytest.mark.asyncio
+async def test_reset_cancelled_while_checking_the_power_sends_it_again():
+    port, reading = Port("enable-port", times=1), asyncio.Event()
+    confirms = port.confirms
+
+    async def blocks_on_enable(pse_num, port_num, enabled) -> bool:
+        if enabled:
+            reading.set()
+            await asyncio.Event().wait()
+        return await confirms(pse_num, port_num, enabled)
+
+    port.confirms = blocks_on_enable
+    with port.patched():
+        cycle = asyncio.ensure_future(_button()._power_cycle_onboard_port())
+        await asyncio.wait_for(reading.wait(), 5)
+        cycle.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await cycle
     assert port.enabled

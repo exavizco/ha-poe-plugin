@@ -307,7 +307,7 @@
       "message": "Koppel Home Assistant opnieuw met het board."
     },
     "pairing_read_only": {
-      "message": "Deze koppeling heeft alleen leesrechten. Om poorten te schakelen, trekt u het token `{token_id}` in op het board onder More > Home Assistant, start u daar een nieuwe koppeling met PoE-bediening en voert u de code in wanneer Home Assistant erom vraagt."
+      "message": "Deze koppeling heeft alleen leesrechten. Om poorten te schakelen, trek het token `{token_id}` in op het board onder More > Home Assistant, start daar een nieuwe koppeling met PoE-bediening en voer de code in wanneer Home Assistant erom vraagt."
     },
     "pairing_revoked": {
       "message": "Het board accepteert deze koppeling niet meer."

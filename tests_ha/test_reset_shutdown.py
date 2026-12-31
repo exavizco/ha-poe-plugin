@@ -286,6 +286,7 @@ async def test_unload_turns_power_back_on_for_a_hung_reset(hass, caplog):
         assert entry.state is ConfigEntryState.NOT_LOADED
         assert hardware.calls == [
             "disable-port 1 1", "poe1 down", "enable-port 1 1", "poe1 up",
+            "enable-port 1 1",  # once more, not read back
         ]
         assert "Reset of PoE port onboard:1 is stuck" in caplog.text
         assert "did not complete in time" not in caplog.text

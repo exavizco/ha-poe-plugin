@@ -244,7 +244,7 @@
       "message": "ボードから{poe_set}のポート{port}の情報が届いていません。"
     },
     "addon_port_read_only": {
-      "message": "ポート{port}はアドオンボード上にあり、まだ制御できません。"
+      "message": "ポート{port}は、まだ制御できないアドオンボード上にあります。"
     },
     "board_detection_failed": {
       "message": "Exavizボードを検出できませんでした。"

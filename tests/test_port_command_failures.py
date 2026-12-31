@@ -406,7 +406,9 @@ async def test_cycle_task_cancelled_at_shutdown_still_turns_the_port_on(cancel_a
         with pytest.raises(asyncio.CancelledError):
             await cycle
     # Power comes back first; after a cancelled settle the link follows.
-    tail = ["enable-port 1 0"] if cancel_at == "disable-port" else ["enable-port 1 0", "link up"]
+    tail = ["enable-port 1 0"] if cancel_at == "disable-port" else [
+        "enable-port 1 0", "link up", "enable-port 1 0",
+    ]
     assert calls[-len(tail):] == tail
 
 
@@ -535,7 +537,10 @@ async def test_cycle_cancelled_during_the_settle_turns_power_on_then_the_link():
         with pytest.raises(asyncio.CancelledError):
             await cycle
     # Power first, so a stuck `ip link` cannot keep the port off.
-    assert calls == ["disable-port 1 0", "link down", "enable-port 1 0", "link up"]
+    # Then once more: there is no time to read the first one back.
+    assert calls == [
+        "disable-port 1 0", "link down", "enable-port 1 0", "link up", "enable-port 1 0",
+    ]
 
 
 @pytest.mark.asyncio

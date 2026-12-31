@@ -284,6 +284,23 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
             )
         return sent
 
+    async def _restore_power(self, pse_num: int, pse_port: int) -> bool:
+        """Turn the port on and read it back; an ignored command is sent again.
+
+        A cancel during the first read-back sends it again too, unread.
+        """
+        if not await self._send_enable_port(pse_num, pse_port):
+            return False
+        try:
+            if await esp32_port_confirms(pse_num, pse_port, True):
+                return True
+        except BaseException:
+            await self._send_enable_port(pse_num, pse_port)
+            raise
+        return await self._send_enable_port(
+            pse_num, pse_port
+        ) and await esp32_port_confirms(pse_num, pse_port, True)
+
     async def _power_cycle_onboard_port(self) -> None:
         """Power-cycle the port, holding it against switch actions.
 
@@ -343,6 +360,7 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
             went_off = await esp32_port_confirms(pse_num, pse_port, False)
         except BaseException:  # a cancel included: the port is off by now
             await self._send_enable_port(pse_num, pse_port)
+            await self._send_enable_port(pse_num, pse_port)  # in case one is lost
             raise
         if not went_off:
             # Sent in case it acts late; on a port that is on it changes nothing.
@@ -371,15 +389,12 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
             restored = False
             restored = await self._send_enable_port(pse_num, pse_port)
             await ExavizPoEPortSwitch._run_ip_link(interface, "up")
+            # Once more in place of the read-back, in case the first was lost.
+            await self._send_enable_port(pse_num, pse_port)
             raise
         finally:
             if restored is None:
-                restored = await self._send_enable_port(pse_num, pse_port)
-        if restored and not await esp32_port_confirms(pse_num, pse_port, True):
-            # The command was lost: do not leave the port off without a second try.
-            restored = await self._send_enable_port(
-                pse_num, pse_port
-            ) and await esp32_port_confirms(pse_num, pse_port, True)
+                restored = await self._restore_power(pse_num, pse_port)
         if not restored:
             raise translated_error(
                 HomeAssistantError, "reset_port_not_enabled", port=interface

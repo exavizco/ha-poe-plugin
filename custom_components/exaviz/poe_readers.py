@@ -53,7 +53,7 @@ ESP32_DEVICE_PATHS = (Path("/dev/pse"), Path("/dev/ttyAMA3"))
 # Seconds to watch the ESP32's port lines after a command. It prints every
 # port about once a second.
 ESP32_READBACK_SECONDS = 4
-# A line this soon after the command may have been printed before it.
+# Lines this soon after the command may have been printed before it: ignored.
 ESP32_READBACK_STALE_SECONDS = 1
 # Seconds a read-back may take in all, with its wait for a running poll.
 ESP32_READBACK_LIMIT = 15
@@ -1245,13 +1245,14 @@ async def _watch_esp32_port(pse_num: int, port_num: int, enabled: bool) -> bool 
         async with asyncio.timeout(ESP32_READBACK_SECONDS):
             async for line in proc.stdout:
                 heard = True
+                if loop.time() - started < ESP32_READBACK_STALE_SECONDS:
+                    continue
                 port = _parse_esp32_line(line.decode(errors="ignore"))
                 if not port or (port["pse_num"], port["port_num"]) != (pse_num, port_num):
                     continue
                 if port["enabled"] is enabled:
                     return True
-                if loop.time() - started >= ESP32_READBACK_STALE_SECONDS:
-                    unchanged = True
+                unchanged = True
         return False if unchanged else None  # `cat` ended by itself
     except TimeoutError:
         return False if unchanged or not heard else None
