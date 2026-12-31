@@ -360,9 +360,10 @@ async def test_cancelled_reset_still_finishes_the_cycle(cancel_at, restore_ok, c
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(press, 5)
         button.hass.async_create_task.assert_not_called()
+        (cycle,) = button._cycles
         go_on.set()
-        for _ in range(10):
-            await asyncio.sleep(0)
+        await asyncio.wait([cycle], timeout=5)
+        await asyncio.sleep(0)  # its done callbacks
     assert calls == FULL_RESET
     # The refresh comes after the cycle, not when the press was cancelled.
     button.hass.async_create_task.assert_called_once()
