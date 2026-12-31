@@ -356,7 +356,12 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
         if not disabled:
             # A timed-out write may still have landed, so turn the port back
             # on to be sure; on a port that stayed on this changes nothing.
+            # The port's state, not the writes, decides which error is true.
             await self._send_enable_port(pse_num, pse_port)
+            if not await esp32_port_confirms(pse_num, pse_port, True):
+                raise translated_error(
+                    HomeAssistantError, "reset_port_not_enabled", port=interface
+                )
             raise translated_error(
                 HomeAssistantError, "port_not_disabled", port=interface
             )

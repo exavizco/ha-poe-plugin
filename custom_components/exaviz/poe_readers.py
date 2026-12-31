@@ -55,7 +55,7 @@ ESP32_DEVICE_PATHS = (Path("/dev/pse"), Path("/dev/ttyAMA3"))
 ESP32_READBACK_SECONDS = 4
 # Lines this soon after the command may have been printed before it: ignored.
 ESP32_READBACK_STALE_SECONDS = 1
-# Seconds a read-back may take in all, with its wait for a running poll.
+# Seconds a read-back may wait for a running poll before it starts.
 ESP32_READBACK_LIMIT = 15
 
 # Per event loop: one reader of the serial device at a time. Two would each
@@ -1210,8 +1210,14 @@ async def esp32_port_confirms(pse_num: int, port_num: int, enabled: bool) -> boo
     known: that is logged, and the command counts as done.
     """
     try:
-        async with asyncio.timeout(ESP32_READBACK_LIMIT), _esp32_read_lock():
+        lock = _esp32_read_lock()
+        # Only the wait: a watch that has begun ends by itself, with a result.
+        async with asyncio.timeout(ESP32_READBACK_LIMIT):
+            await lock.acquire()
+        try:
             confirmed = await _watch_esp32_port(pse_num, port_num, enabled)
+        finally:
+            lock.release()
     except (OSError, ValueError, TimeoutError) as err:
         # (ValueError: a line without an end.)
         _LOGGER.debug("Reading back ESP32 port %d-%d failed: %r", pse_num, port_num, err)

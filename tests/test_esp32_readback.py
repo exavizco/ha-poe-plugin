@@ -186,6 +186,20 @@ async def test_a_poll_that_never_ends_does_not_hold_the_action(tmp_path, caplog)
     assert "Could not read back" in caplog.text
 
 
+@pytest.mark.asyncio
+async def test_a_long_wait_for_a_poll_does_not_cut_the_watch_short(tmp_path):
+    """The old state seen after the wait is still a failure."""
+    fake = FakeEsp32((0, ON))
+    with _esp32(tmp_path, fake, limit=0.5):
+        lock = poe_readers._esp32_read_lock()
+        await lock.acquire()
+        read_back = asyncio.ensure_future(esp32_port_confirms(1, 0, False))
+        await asyncio.sleep(0.4)
+        lock.release()
+        assert await asyncio.wait_for(read_back, 10) is False
+        assert not lock.locked()
+
+
 # --- the actions --------------------------------------------------------------
 
 
@@ -345,22 +359,42 @@ async def test_reset_cancelled_with_a_lost_command_and_a_stuck_link():
     assert port.enabled
 
 
+@pytest.mark.parametrize("failing", [2, 3], ids=["first", "second"])
 @pytest.mark.asyncio
-async def test_reset_whose_first_turn_on_write_fails_sends_the_second():
+async def test_reset_with_one_failed_turn_on_write_succeeds(failing):
     port, writes = Port(), []
     send = port.send
 
-    async def first_enable_fails(command: str) -> bool:
+    async def one_enable_fails(command: str) -> bool:
         writes.append(command)
-        if command.startswith("enable-port") and len(writes) == 2:
+        if len(writes) == failing:
             return False
         return await send(command)
 
-    port.send = first_enable_fails
+    port.send = one_enable_fails
     with port.patched():
         await _button().async_press()
     assert writes == ["disable-port 1 0", "enable-port 1 0", "enable-port 1 0"]
     assert port.enabled
+
+
+@pytest.mark.parametrize(
+    ("landed", "message"),
+    [(False, "did not disable port poe0"), (True, "did not turn port poe0 back on")],
+)
+@pytest.mark.asyncio
+async def test_reset_whose_writes_all_time_out_names_the_ports_real_state(landed, message):
+    """A write that timed out may still have reached the controller."""
+    port = Port(enabled=not landed)
+
+    async def times_out(command: str) -> bool:
+        port.calls.append(command)
+        return False
+
+    port.send = times_out
+    with port.patched(), pytest.raises(HomeAssistantError, match=message):
+        await _button().async_press()
+    assert port.calls == ["disable-port 1 0", *ON_STEP]
 
 
 @pytest.mark.asyncio
