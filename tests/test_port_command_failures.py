@@ -765,7 +765,8 @@ async def test_reset_cancelled_in_a_hung_link_down_brings_the_link_up_after_it_e
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(cycle, timeout=10)
-        assert sent == ["disable-port 1 0", "enable-port 1 0"]
+        # Sent twice: there is no time to read the first one back.
+        assert sent == ["disable-port 1 0", "enable-port 1 0", "enable-port 1 0"]
         assert hung.started == [("down", False), ("up", False)]
 
 
