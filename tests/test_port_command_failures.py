@@ -473,8 +473,9 @@ async def test_cancel_during_the_restore_write_resends_it(resend_result, caplog)
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await cycle
-    # The killed write, then both commands (or up to the one that will not stop).
-    resent = 1 if resend_result == "raises" else 2
+    # The killed write, then both commands (or up to the one that will not
+    # stop). Both once more if they failed: nothing here tells the port's state.
+    resent = {"raises": 1, "ok": 2, "false": 4}[resend_result]
     assert calls == ["disable-port 1 0"] + ["enable-port 1 0"] * (1 + resent)
     assert ("Could not turn port poe0 back on" in caplog.text) is (resend_result != "ok")
 

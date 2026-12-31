@@ -487,7 +487,7 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
         """Stop polling a board that no longer serves the contract.
 
         After setup, schedule a reload: its setup raises ConfigEntryError and
-        the entry rests in SETUP_ERROR with message `key`, with no more polls.
+        the entry rests in SETUP_ERROR with the message of `key`, with no more polls.
         """
         if self.entry.state is ConfigEntryState.LOADED:
             self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
