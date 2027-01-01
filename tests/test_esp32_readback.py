@@ -490,6 +490,33 @@ async def test_reset_cancelled_with_a_turn_on_that_will_not_stop_sends_nothing_m
 
 
 @pytest.mark.asyncio
+async def test_reset_cancelled_again_in_its_turn_on_still_checks_the_power():
+    """The stop cancels a stuck reset, and final shutdown may cancel it again."""
+    port, writing = Port(), asyncio.Queue()
+    send = port.send
+
+    async def first_two_killed(command: str) -> bool:
+        if command.startswith("enable-port") and port.calls.count(command) < 2:
+            port.calls.append(command)
+            writing.put_nowait(None)
+            await asyncio.Event().wait()
+        return await send(command)
+
+    port.send = first_two_killed
+    with port.patched():
+        cycle = asyncio.ensure_future(_button()._power_cycle_onboard_port())
+        for _ in range(2):
+            await asyncio.wait_for(writing.get(), 5)
+            cycle.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(cycle, 5)
+    assert port.calls == [
+        *OFF_STEP, "link down", "link up", *ON_STEP[:2], "read back", *ON_STEP,
+    ]
+    assert port.enabled
+
+
+@pytest.mark.asyncio
 async def test_reset_whose_writes_fail_with_an_unknown_state_says_it_may_be_off():
     """The disable may have landed, and no turn-on is known to have."""
     port = Port()
