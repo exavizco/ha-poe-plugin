@@ -710,7 +710,7 @@ async def test_addon_switch_drives_the_pse_interface(turn, link):
 async def test_addon_switch_link_failure_raises():
     switch = _addon_switch()
     with patch.object(ExavizPoEPortSwitch, "_run_ip_link", AsyncMock(return_value=False)), \
-         pytest.raises(Exception, match="Failed to disable port via poe1-2"):
+         pytest.raises(Exception, match="add-on board port poe1-2 could not be changed"):
         await switch.async_turn_off()
     switch.coordinator.async_request_refresh.assert_not_awaited()
 
@@ -723,7 +723,7 @@ async def test_addon_pse_reset_failed_write_raises(tmp_path):
     reset.write_text("")
     with patch.object(switch_module, "Path", side_effect=lambda p: tmp_path / p.lstrip("/")), \
          patch_module_asyncio(switch_module, create_subprocess_exec=AsyncMock(return_value=_proc(1))), \
-         pytest.raises(Exception, match="Failed to reset port"):
+         pytest.raises(Exception, match="add-on board port poe0-3 could not be changed"):
         await switch._control_pse_port("reset")
 
 
@@ -734,15 +734,23 @@ def test_pse_number_comes_from_the_coordinator_pse_id():
     assert ExavizPoEPortSwitch(_coordinator(data), "pse3", 0, "e")._get_pse_num() == 3
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="bug: _get_pse_num falls back to the poe_set key ('addon_0'), "
-    "which int() cannot parse when coordinator data is missing",
-)
-def test_pse_number_without_coordinator_data():
+@pytest.mark.parametrize("data", [None, {}, {"poe": {}}, {"poe": {"addon_1": {"ports": []}}}])
+def test_pse_number_without_coordinator_data(data):
+    """Not guessed from the set's name: on a board whose only add-on board
+    is pse1, that board is addon_0."""
+    switch = ExavizPoEPortSwitch(_coordinator(data), "addon_1", 4, "e")
+    with pytest.raises(HomeAssistantError, match="has not reported addon_1 port 4"):
+        switch._get_pse_num()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("turn", ["async_turn_on", "async_turn_off"])
+async def test_addon_switch_without_data_runs_nothing(turn):
     switch = ExavizPoEPortSwitch(_coordinator(None), "addon_0", 0, "e")
-    assert switch._get_pse_num() == 0
+    with patch.object(ExavizPoEPortSwitch, "_run_ip_link", AsyncMock(return_value=True)) as run, \
+         pytest.raises(HomeAssistantError, match="has not reported addon_0 port 0"):
+        await getattr(switch, turn)()
+    run.assert_not_awaited()
 
 
 # --- which control path a port uses -------------------------------------------

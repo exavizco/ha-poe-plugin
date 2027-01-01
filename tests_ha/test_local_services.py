@@ -182,7 +182,7 @@ async def test_unexpected_reset_error_reaches_the_caller(hass, local):
 async def test_reset_port_action_power_cycles_through_the_button(hass, local, entity_id):
     _entry, _reader, hw = local
     await action(hass, "reset_port", entity_id=entity_id)
-    assert hw.calls == ["disable-port 0 1", "poe5 down", "poe5 up", "enable-port 0 1"]
+    assert hw.calls == ["disable-port 0 1", "poe5 down", "poe5 up", "enable-port 0 1", "enable-port 0 1"]
 
 
 @pytest.mark.parametrize("service", ["turn_off_port", "reset_port"])

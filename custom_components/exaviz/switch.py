@@ -16,7 +16,9 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .entity import ExavizPoEBaseEntity, async_setup_port_entities
 from .coordinator import ExavizDataUpdateCoordinator
-from .utils import esp32_port, sudo_argv
+from .poe_readers import ESP32_DEVICE_PATHS as _PSE_DEVICE_PATHS
+from .poe_readers import esp32_port_confirms
+from .utils import esp32_port, sudo_argv, translated_error
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,9 +40,6 @@ PARALLEL_UPDATES = 1
 # Do NOT send bare "reset" after enable — that reboots the chip and
 # re-inits every port (mass re-power of previously disabled siblings).
 # ---------------------------------------------------------------------------
-
-# Device path for ESP32 serial interface (udev symlink or direct UART)
-_PSE_DEVICE_PATHS = [Path("/dev/pse"), Path("/dev/ttyAMA3")]
 
 # Seconds one command write may take; a blocked serial device must not hang
 # the action (or leave a reset cycle half done).
@@ -374,9 +373,8 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
     async def _run_ip_link_alone(interface: str, action: str) -> bool:
         """_run_ip_link, with the interface's lock held."""
         if await _ip_link_blocked(interface):
-            raise HomeAssistantError(
-                f"An earlier ip link on port {interface} has not ended; "
-                "the link's state is unknown, so nothing more is run on it"
+            raise translated_error(
+                HomeAssistantError, "ip_link_not_ended", port=interface
             )
         argv = sudo_argv("ip", "link", "set", interface, action)
         spawn = asyncio.ensure_future(asyncio.create_subprocess_exec(
@@ -397,9 +395,9 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
                 # Not known to have stopped: let it start, then ask it to stop.
                 spawn.add_done_callback(partial(_stop_when_started, argv[0] == "sudo"))
                 _stuck_ip_link[interface] = spawn
-                raise HomeAssistantError(
-                    f"ip link to {action} port {interface} was cancelled while it "
-                    "started and did not stop; the link's state is unknown"
+                raise translated_error(
+                    HomeAssistantError, "ip_link_start_cancelled",
+                    port=interface, action=action,
                 ) from None
             proc, cancelled = spawn.result(), True  # it had just started
 
@@ -409,9 +407,9 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
                 _LOGGER.warning(
                     "ip link to %s port %s (pid %s) did not stop", action, interface, proc.pid
                 )
-                raise HomeAssistantError(
-                    f"ip link to {action} port {interface} timed out or was cancelled "
-                    "and did not stop; the link's state is unknown"
+                raise translated_error(
+                    HomeAssistantError, "ip_link_not_stopped",
+                    port=interface, action=action,
                 )
 
         if cancelled:
@@ -445,8 +443,8 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
         """
         target = esp32_port(linux_port)
         if target is None:
-            raise HomeAssistantError(
-                f"Port poe{linux_port} is on the add-on board, which cannot be controlled yet"
+            raise translated_error(
+                HomeAssistantError, "addon_port_read_only", port=f"poe{linux_port}"
             )
         return target
 
@@ -454,7 +452,8 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
     async def _send_esp32_command(command: str) -> bool:
         """Send a text command to the ESP32 via /dev/pse serial interface.
 
-        Returns True if the command was written successfully. A write that
+        Returns True if the command was written successfully, which does not
+        say that the ESP32 acted on it (see _esp32_set_port). A write that
         times out is killed and not retried on another path: /dev/pse is
         usually a symlink to /dev/ttyAMA3, the same UART. Raises
         HomeAssistantError if the killed write does not stop.
@@ -481,9 +480,9 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
                         # (A cancel during this wait counts as not stopped.)
                         # The write may still land later, so no caller may
                         # follow it with another command (a reset's restore).
-                        raise HomeAssistantError(
-                            f"The write of '{command}' to {device_path} timed out "
-                            "or was cancelled and did not stop; the port's state is unknown"
+                        raise translated_error(
+                            HomeAssistantError, "esp32_write_not_stopped",
+                            command=command, device=str(device_path),
                         ) from None
 
                 try:
@@ -518,22 +517,24 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
         _LOGGER.error("No ESP32 serial device found for command: %s", command)
         return False
 
-    async def _esp32_disable_port(self) -> bool:
-        """Disable a port on the TPS23861 via ESP32 command.
+    async def _esp32_set_port(self, enabled: bool) -> bool:
+        """Send enable-port or disable-port and read the port's state back.
 
-        Sends 'disable-port <pse> <port>' which immediately cuts PoE power.
+        False if the ESP32 did not act on it, or if the write failed and the
+        state cannot be read. A failed write may still have landed.
         """
         pse_num, pse_port = self._linux_port_to_esp32(self._port_number)
-        return await self._send_esp32_command(
-            f"disable-port {pse_num} {pse_port}"
-        )
+        command = "enable-port" if enabled else "disable-port"
+        written = await self._send_esp32_command(f"{command} {pse_num} {pse_port}")
+        return await esp32_port_confirms(pse_num, pse_port, enabled, written)
+
+    async def _esp32_disable_port(self) -> bool:
+        """Cut the port's PoE power."""
+        return await self._esp32_set_port(False)
 
     async def _esp32_enable_port(self) -> bool:
-        """Enable a port on the TPS23861 via ESP32 enable-port command."""
-        pse_num, pse_port = self._linux_port_to_esp32(self._port_number)
-        return await self._send_esp32_command(
-            f"enable-port {pse_num} {pse_port}"
-        )
+        """Turn the port's PoE power on."""
+        return await self._esp32_set_port(True)
 
     async def _control_onboard_port(self, action: str) -> None:
         """Enable or disable an onboard PoE port.
@@ -552,12 +553,12 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
                     # Cut PoE power first, then bring down the network interface.
                     # If the power cut fails the port is still on, so leave the link.
                     if not await self._esp32_disable_port():
-                        raise HomeAssistantError(
-                            f"The PoE controller did not disable port {interface}"
+                        raise translated_error(
+                            HomeAssistantError, "port_not_disabled", port=interface
                         )
                     if not await self._run_ip_link(interface, "down"):
-                        raise HomeAssistantError(
-                            f"Port {interface} power is off, but its network link did not go down"
+                        raise translated_error(
+                            HomeAssistantError, "link_not_down", port=interface
                         )
                     _LOGGER.info("Disabled onboard PoE port %s (power cut + link down)", interface)
                 else:
@@ -573,12 +574,12 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
                             )
                         raise
                     if not await self._esp32_enable_port():
-                        raise HomeAssistantError(
-                            f"The PoE controller did not enable port {interface}"
+                        raise translated_error(
+                            HomeAssistantError, "port_not_enabled", port=interface
                         )
                     if not link_up:
-                        raise HomeAssistantError(
-                            f"Port {interface} power is on, but its network link did not come up"
+                        raise translated_error(
+                            HomeAssistantError, "link_not_up", port=interface
                         )
                     _LOGGER.info("Enabled onboard PoE port %s (link up + power restored)", interface)
         finally:
@@ -589,10 +590,17 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
 
         The coordinator stores the hardware pse_id (e.g. "pse0") in each
         poe_set dict.  We extract the number for /proc/pse{N} paths.
+        Raises HomeAssistantError when there is no data for the set: its
+        number (addon_0) counts boards and need not be the controller's.
         """
         poe_data = (self.coordinator.data or {}).get("poe", {})
         pse_id = poe_data.get(self._poe_set, {}).get("pse_id", self._poe_set)
-        return int(pse_id.replace("pse", ""))
+        if not pse_id.startswith("pse"):
+            raise translated_error(
+                HomeAssistantError, "addon_port_not_reported",
+                poe_set=self._poe_set, port=str(self._port_number),
+            )
+        return int(pse_id.removeprefix("pse"))
 
     async def _control_pse_port(self, action: str) -> None:
         """Control add-on board port via /proc/pse interface.
@@ -605,7 +613,9 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
         interface = f"poe{pse_id}-{self._port_number}"
         link_action = "up" if action == "enable" else "down"
         if not await self._run_ip_link(interface, link_action):
-            raise HomeAssistantError(f"Failed to {action} port via {interface}")
+            raise translated_error(
+                HomeAssistantError, "addon_link_not_changed", port=interface
+            )
         _LOGGER.info(
             "%s PSE port %s:%d via interface %s",
             action.title(), self._poe_set, self._port_number, interface,
@@ -641,8 +651,9 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
             raise
         except Exception as e:
             # Raise so the UI and automations see the failure.
-            raise HomeAssistantError(
-                f"Could not enable PoE port {self._poe_set}:{self._port_number}: {e}"
+            raise translated_error(
+                HomeAssistantError, "enable_failed",
+                port=f"{self._poe_set}:{self._port_number}", error=str(e),
             ) from e
 
     async def async_turn_off(self, **kwargs: Any) -> None:
@@ -662,6 +673,7 @@ class ExavizPoEPortSwitch(ExavizPoEBaseEntity, SwitchEntity):
         except HomeAssistantError:
             raise
         except Exception as e:
-            raise HomeAssistantError(
-                f"Could not disable PoE port {self._poe_set}:{self._port_number}: {e}"
+            raise translated_error(
+                HomeAssistantError, "disable_failed",
+                port=f"{self._poe_set}:{self._port_number}", error=str(e),
             ) from e

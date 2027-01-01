@@ -25,6 +25,7 @@ from .coordinator import ExavizDataUpdateCoordinator
 from .poe_readers import clear_unavailable_log
 from .remote import clear_warned_port_names
 from .services import async_setup_services
+from .utils import translated_error
 
 # URL prefix for the bundled Lovelace frontend cards.
 # Users add this as a Lovelace resource: /exaviz_static/exaviz-cards.js
@@ -186,7 +187,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     if not await coordinator.async_setup():
         _LOGGER.error("Could not detect PoE systems on local board")
-        raise ConfigEntryNotReady("Board detection failed")
+        raise translated_error(ConfigEntryNotReady, "board_detection_failed")
 
     try:
         await coordinator.async_config_entry_first_refresh()

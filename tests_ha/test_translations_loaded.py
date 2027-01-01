@@ -14,7 +14,7 @@ from custom_components.exaviz.const import DOMAIN
 
 TRANSLATIONS = Path(__file__).parents[1] / "custom_components" / DOMAIN / "translations"
 LANGUAGES = sorted(p.stem for p in TRANSLATIONS.glob("*.json") if p.stem != "en")
-CATEGORIES = ("config", "options", "services", "entity")
+CATEGORIES = ("config", "options", "services", "entity", "exceptions")
 
 
 def flatten(tree: dict, prefix: str) -> dict[str, str]:

@@ -232,5 +232,124 @@
         "name": "{port_name} 재설정"
       }
     }
+  },
+  "exceptions": {
+    "action_not_allowed": {
+      "message": "보드가 이 작업을 허용하지 않았습니다. PoE 제어를 포함하여 다시 페어링하세요."
+    },
+    "addon_link_not_changed": {
+      "message": "애드온 보드 포트 {port}의 네트워크 링크를 변경할 수 없습니다."
+    },
+    "addon_port_not_reported": {
+      "message": "보드가 {poe_set} 포트 {port}의 정보를 보고하지 않았습니다."
+    },
+    "addon_port_read_only": {
+      "message": "포트 {port}은(는) 아직 제어할 수 없는 애드온 보드에 있습니다."
+    },
+    "board_detection_failed": {
+      "message": "Exaviz 보드를 감지할 수 없습니다."
+    },
+    "board_not_answering": {
+      "message": "보드가 응답하지 않았습니다."
+    },
+    "board_starting": {
+      "message": "보드가 아직 시작 중입니다. 몇 초 후에 다시 시도하세요."
+    },
+    "certificate_changed": {
+      "message": "보드의 인증서가 변경되었습니다."
+    },
+    "different_board": {
+      "message": "이 주소에서 다른 보드가 응답합니다."
+    },
+    "disable_failed": {
+      "message": "PoE 포트 {port}을(를) 끌 수 없습니다: {error}"
+    },
+    "enable_failed": {
+      "message": "PoE 포트 {port}을(를) 켤 수 없습니다: {error}"
+    },
+    "entity_not_found": {
+      "message": "{entity_id}이(가) 존재하지 않습니다."
+    },
+    "entity_unavailable": {
+      "message": "{entity_id}을(를) 사용할 수 없습니다(읽기 전용 페어링, 애드온 보드 포트 또는 보드가 응답하지 않음)."
+    },
+    "esp32_write_not_stopped": {
+      "message": "{device}에 {command}을(를) 쓰는 작업이 시간 초과되었거나 취소되었으며 중지되지 않았습니다. 포트 상태를 알 수 없습니다."
+    },
+    "ip_link_not_ended": {
+      "message": "포트 {port}에서 이전 ip link 명령이 아직 끝나지 않았습니다. 링크 상태를 알 수 없으므로 더 이상 실행하지 않습니다."
+    },
+    "ip_link_not_stopped": {
+      "message": "ip link set {port} {action} 명령이 시간 초과되었거나 취소되었으며 중지되지 않았습니다. 링크 상태를 알 수 없습니다."
+    },
+    "ip_link_start_cancelled": {
+      "message": "ip link set {port} {action} 명령이 시작 중에 취소되었으며 중지되지 않았습니다. 링크 상태를 알 수 없습니다."
+    },
+    "link_not_down": {
+      "message": "포트 {port}의 전원은 꺼졌지만 네트워크 링크가 비활성화되지 않았습니다."
+    },
+    "link_not_up": {
+      "message": "포트 {port}의 전원은 켜졌지만 네트워크 링크가 활성화되지 않았습니다."
+    },
+    "management_missing": {
+      "message": "보드에 Exaviz Management가 설치되어 있지 않습니다. 설치한 다음 Exaviz 통합을 다시 로드하세요."
+    },
+    "management_too_old": {
+      "message": "보드의 Exaviz Management를 업데이트한 다음 Exaviz 통합을 다시 로드하세요."
+    },
+    "no_ports_yet": {
+      "message": "보드가 시작 중이며 아직 PoE 포트가 없습니다."
+    },
+    "not_an_exaviz_port": {
+      "message": "{entity_id}은(는) Exaviz PoE 포트가 아닙니다."
+    },
+    "pair_again": {
+      "message": "Home Assistant를 보드와 다시 페어링하세요."
+    },
+    "pairing_read_only": {
+      "message": "이 페어링은 읽기 전용입니다. 포트를 전환하려면 보드의 More > Home Assistant에서 토큰 `{token_id}`을(를) 취소하고, 그곳에서 PoE 제어를 포함한 새 페어링을 시작한 다음 Home Assistant가 요청할 때 코드를 입력하세요."
+    },
+    "pairing_revoked": {
+      "message": "보드가 더 이상 이 페어링을 허용하지 않습니다."
+    },
+    "poll_failed": {
+      "message": "PoE 데이터를 가져오는 중 오류 발생: {error}"
+    },
+    "port_not_changed": {
+      "message": "보드가 포트를 변경할 수 없습니다."
+    },
+    "port_not_disabled": {
+      "message": "PoE 컨트롤러가 포트 {port}을(를) 끄지 않았습니다."
+    },
+    "port_not_enabled": {
+      "message": "PoE 컨트롤러가 포트 {port}을(를) 켜지 않았습니다."
+    },
+    "port_not_reported": {
+      "message": "보드가 포트 {port}의 정보를 보고하지 않았습니다."
+    },
+    "remote_poll_failed": {
+      "message": "보드를 읽는 중 오류 발생: {error}"
+    },
+    "request_rejected": {
+      "message": "보드가 요청을 거부했습니다."
+    },
+    "reset_failed": {
+      "message": "PoE 포트 {port}을(를) 재설정할 수 없습니다: {error}"
+    },
+    "reset_ip_link_not_ended": {
+      "message": "포트 {port}에서 이전 ip link 명령이 아직 끝나지 않았습니다. 포트를 재설정하지 않았습니다."
+    },
+    "reset_link_not_up": {
+      "message": "포트 {port}의 전원을 껐다가 다시 켰지만 네트워크 링크가 복구되지 않았습니다."
+    },
+    "reset_not_supported": {
+      "message": "애드온 보드 포트 {port}은(는) 재설정할 수 없습니다."
+    },
+    "reset_port_not_enabled": {
+      "message": "재설정 후 PoE 컨트롤러가 포트 {port}을(를) 다시 켜지 않았습니다."
+    },
+    "unreadable_data": {
+      "message": "보드가 이 통합에서 읽을 수 없는 데이터를 보냈습니다."
+    }
   }
 }

@@ -232,5 +232,124 @@
         "name": "重置 {port_name}"
       }
     }
+  },
+  "exceptions": {
+    "action_not_allowed": {
+      "message": "板卡不允许此操作。请重新配对并启用 PoE 控制。"
+    },
+    "addon_link_not_changed": {
+      "message": "无法更改扩展板端口 {port} 的网络链路。"
+    },
+    "addon_port_not_reported": {
+      "message": "板卡未报告 {poe_set} 端口 {port}。"
+    },
+    "addon_port_read_only": {
+      "message": "端口 {port} 位于目前还无法控制的扩展板上。"
+    },
+    "board_detection_failed": {
+      "message": "无法检测到 Exaviz 板卡。"
+    },
+    "board_not_answering": {
+      "message": "板卡没有响应。"
+    },
+    "board_starting": {
+      "message": "板卡仍在启动。请几秒后重试。"
+    },
+    "certificate_changed": {
+      "message": "板卡的证书已更改。"
+    },
+    "different_board": {
+      "message": "此地址上响应的是另一块板卡。"
+    },
+    "disable_failed": {
+      "message": "无法关闭 PoE 端口 {port}：{error}"
+    },
+    "enable_failed": {
+      "message": "无法打开 PoE 端口 {port}：{error}"
+    },
+    "entity_not_found": {
+      "message": "{entity_id} 不存在。"
+    },
+    "entity_unavailable": {
+      "message": "{entity_id} 不可用（只读配对、扩展板端口，或板卡没有响应）。"
+    },
+    "esp32_write_not_stopped": {
+      "message": "向 {device} 写入 {command} 超时或被取消，且未能停止。端口状态未知。"
+    },
+    "ip_link_not_ended": {
+      "message": "端口 {port} 上先前的 ip link 命令尚未结束。链路状态未知，因此不会再对其执行任何操作。"
+    },
+    "ip_link_not_stopped": {
+      "message": "命令 ip link set {port} {action} 超时或被取消，且未能停止。链路状态未知。"
+    },
+    "ip_link_start_cancelled": {
+      "message": "命令 ip link set {port} {action} 在启动时被取消，且未能停止。链路状态未知。"
+    },
+    "link_not_down": {
+      "message": "端口 {port} 已断电，但其网络链路未能关闭。"
+    },
+    "link_not_up": {
+      "message": "端口 {port} 已通电，但其网络链路未能启用。"
+    },
+    "management_missing": {
+      "message": "板卡上未安装 Exaviz Management。请安装后重新加载 Exaviz 集成。"
+    },
+    "management_too_old": {
+      "message": "请更新板卡上的 Exaviz Management，然后重新加载 Exaviz 集成。"
+    },
+    "no_ports_yet": {
+      "message": "板卡正在启动，还没有 PoE 端口。"
+    },
+    "not_an_exaviz_port": {
+      "message": "{entity_id} 不是 Exaviz PoE 端口。"
+    },
+    "pair_again": {
+      "message": "请重新将 Home Assistant 与板卡配对。"
+    },
+    "pairing_read_only": {
+      "message": "此配对为只读。要开关端口，请在板卡的 More > Home Assistant 中撤销令牌 `{token_id}`，在那里开始新的配对并启用 PoE 控制，然后在 Home Assistant 要求时输入代码。"
+    },
+    "pairing_revoked": {
+      "message": "板卡不再接受此配对。"
+    },
+    "poll_failed": {
+      "message": "获取 PoE 数据时出错：{error}"
+    },
+    "port_not_changed": {
+      "message": "板卡无法更改该端口。"
+    },
+    "port_not_disabled": {
+      "message": "PoE 控制器未关闭端口 {port}。"
+    },
+    "port_not_enabled": {
+      "message": "PoE 控制器未打开端口 {port}。"
+    },
+    "port_not_reported": {
+      "message": "板卡未报告端口 {port}。"
+    },
+    "remote_poll_failed": {
+      "message": "读取板卡时出错：{error}"
+    },
+    "request_rejected": {
+      "message": "板卡拒绝了该请求。"
+    },
+    "reset_failed": {
+      "message": "无法重置 PoE 端口 {port}：{error}"
+    },
+    "reset_ip_link_not_ended": {
+      "message": "端口 {port} 上先前的 ip link 命令尚未结束。端口未重置。"
+    },
+    "reset_link_not_up": {
+      "message": "端口 {port} 已断电并重新通电，但其网络链路未能恢复。"
+    },
+    "reset_not_supported": {
+      "message": "不支持重置扩展板端口 {port}。"
+    },
+    "reset_port_not_enabled": {
+      "message": "重置后 PoE 控制器未重新打开端口 {port}。"
+    },
+    "unreadable_data": {
+      "message": "板卡发送了此集成无法读取的数据。"
+    }
   }
 }

@@ -494,7 +494,7 @@ async def test_unreadable_port_data_marks_the_poll_failed(hass, board, caplog):
     assert hass.states.get("switch.onboard_port0").state == "unavailable"
     errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
     assert [r.getMessage() for r in errors] == [
-        "Error fetching exaviz data: the board sent data this integration cannot read"
+        "Error fetching exaviz data: The board sent data this integration cannot read"
     ]
     assert not any(r.exc_info for r in errors)
 

@@ -2,7 +2,22 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Sequence
+from typing import TypeVar
+
+from .const import DOMAIN
+
+_E = TypeVar("_E", bound=Exception)
+
+
+def translated_error(cls: type[_E], key: str, **placeholders: str) -> _E:
+    """A Home Assistant exception whose text is `exceptions.<key>` in strings.json."""
+    return cls(
+        translation_domain=DOMAIN,
+        translation_key=key,
+        translation_placeholders=placeholders,
+    )
 
 
 def sudo_argv(*args: str) -> tuple[str, ...]:
@@ -28,6 +43,12 @@ def first_addon_port(cruiser_ports: Sequence[str]) -> int:
     controllable again.
     """
     return 4 if 8 < len(cruiser_ports) <= 12 else 8
+
+
+def poe_port_number(interface: str) -> int | None:
+    """N for an interface named poeN, or None for any other name."""
+    match = re.fullmatch(r"poe([0-9]+)", interface)
+    return int(match[1]) if match else None
 
 
 def esp32_port(linux_port: int) -> tuple[int, int] | None:

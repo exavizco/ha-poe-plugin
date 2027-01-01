@@ -301,7 +301,7 @@ async def test_poe_control_scope_has_no_read_only_note(hass, board):
     ("reply", "text"),
     [
         ("control_400", "rejected"),
-        ("control_403", "pair again with PoE control"),
+        ("control_403", "Pair again with PoE control"),
         ("control_404", "still starting"),
         ("control_500", "could not change the port"),
     ],

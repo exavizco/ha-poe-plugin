@@ -48,6 +48,7 @@ from .const import (
 # power changed; enable takes a few seconds, so poll again after this delay.
 REMOTE_SETTLE_SECONDS = 3
 from .poe_readers import read_all_addon_ports, read_all_onboard_ports
+from .utils import translated_error
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -302,7 +303,9 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
             }
             
         except Exception as ex:
-            raise UpdateFailed(f"Error fetching PoE data: {ex}") from ex
+            raise translated_error(
+                UpdateFailed, "poll_failed", error=str(ex)
+            ) from ex
 
     @staticmethod
     def _build_device_info(
@@ -433,9 +436,12 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
         board answers at this address.
         """
         if not self.can_control:
-            raise HomeAssistantError(self.read_only_note)
+            raise translated_error(
+                HomeAssistantError, "pairing_read_only",
+                token_id=str(self.entry.data.get(CONF_TOKEN_ID)),
+            )
         if self.serial_mismatch:
-            raise HomeAssistantError("A different board answers at this address")
+            raise translated_error(HomeAssistantError, "different_board")
         if poe_set.startswith("addon_"):
             board_port = (
                 int(poe_set.removeprefix("addon_")) * remote.INTERCEPTOR_PORTS_PER_BOARD
@@ -445,50 +451,48 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
             board_port = port_number
         port = next((p for p in self._remote_ports if p["port"] == board_port), None)
         if port is None:
-            where = (
-                f"{poe_set} port {port_number}"
-                if poe_set != "onboard"
-                else f"port {port_number}"
+            if poe_set == "onboard":
+                raise translated_error(
+                    HomeAssistantError, "port_not_reported", port=str(port_number)
+                )
+            raise translated_error(
+                HomeAssistantError, "addon_port_not_reported",
+                poe_set=poe_set, port=str(port_number),
             )
-            raise HomeAssistantError(f"The board has not reported {where}")
         try:
             await self.remote.port_action(port["pse"], port["index"], action)
         except remote.BadRequest as err:
             _LOGGER.error("The board rejected %s on port %d; this is a bug", action, port_number)
-            raise HomeAssistantError("The board rejected the request") from err
+            raise translated_error(HomeAssistantError, "request_rejected") from err
         except remote.Forbidden as err:
-            raise HomeAssistantError(
-                "The board did not allow this action (pair again with PoE control)"
-            ) from err
+            raise translated_error(HomeAssistantError, "action_not_allowed") from err
         except remote.NotFound as err:
-            raise HomeAssistantError(
-                "The board is still starting; try again in a few seconds"
-            ) from err
+            raise translated_error(HomeAssistantError, "board_starting") from err
         except (remote.AuthFailed, remote.CertificateChanged) as err:
             # Poll now: the poll's ConfigEntryAuthFailed both starts reauth and
             # stops the interval, the same path as a 401 on a regular poll.
             await self.async_refresh()
-            raise HomeAssistantError("Pair Home Assistant with the board again") from err
+            raise translated_error(HomeAssistantError, "pair_again") from err
         except remote.BoardError as err:
-            raise HomeAssistantError("The board could not change the port") from err
+            raise translated_error(HomeAssistantError, "port_not_changed") from err
         except remote.RemoteError as err:
-            raise HomeAssistantError("The board did not answer") from err
+            raise translated_error(HomeAssistantError, "board_not_answering") from err
         await self.async_request_refresh()
         self._async_cancel_settle_refresh()
         self._cancel_settle_refresh = async_call_later(
             self.hass, REMOTE_SETTLE_SECONDS, self._async_settle_refresh
         )
 
-    def _contract_lost(self, message: str) -> None:
+    def _contract_lost(self, key: str) -> None:
         """Stop polling a board that no longer serves the contract.
 
         After setup, schedule a reload: its setup raises ConfigEntryError and
-        the entry rests in SETUP_ERROR with the message, with no more polls.
+        the entry rests in SETUP_ERROR with the message of `key`, with no more polls.
         """
         if self.entry.state is ConfigEntryState.LOADED:
             self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
-            raise UpdateFailed(message)
-        raise ConfigEntryError(message)
+            raise translated_error(UpdateFailed, key)
+        raise translated_error(ConfigEntryError, key)
 
     async def _async_update_remote(self) -> dict[str, Any]:
         """One poll: /board, /poe/ports, /switch/ports, /system/health, /zigbee."""
@@ -496,7 +500,7 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
             board = await self.remote.probe()
             if board.get("serial") != self.entry.data[CONF_SERIAL]:
                 self.serial_mismatch = True
-                raise UpdateFailed("a different board answers at this address")
+                raise translated_error(UpdateFailed, "different_board")
             self.serial_mismatch = False
             poe_body, board_date = await self.remote.get_poe_ports()
             switch_body = await self.remote.get_switch_ports()
@@ -508,27 +512,24 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
                 else await self.remote.get_zigbee()
             )
         except remote.AuthFailed as err:
-            raise ConfigEntryAuthFailed("the board no longer accepts this pairing") from err
+            raise translated_error(ConfigEntryAuthFailed, "pairing_revoked") from err
         except remote.CertificateChanged as err:
-            raise ConfigEntryAuthFailed("the board's certificate changed") from err
+            raise translated_error(ConfigEntryAuthFailed, "certificate_changed") from err
         except remote.NoManagement:
-            self._contract_lost(
-                "Exaviz Management is not installed on the board; install it, "
-                "then reload the Exaviz integration"
-            )
+            self._contract_lost("management_missing")
         except (remote.ManagementTooOld, remote.UnsupportedContract):
-            self._contract_lost(
-                "Update Exaviz Management on the board, then reload the Exaviz integration"
-            )
+            self._contract_lost("management_too_old")
         except remote.RemoteError as err:
-            raise UpdateFailed(f"Error reading the board: {err}") from err
+            raise translated_error(
+                UpdateFailed, "remote_poll_failed", error=str(err)
+            ) from err
 
         try:
             return self._map_remote(
                 board, poe_body, board_date, switch_body, health, zigbee
             )
         except (AttributeError, KeyError, TypeError, ValueError) as err:
-            raise UpdateFailed("the board sent data this integration cannot read") from err
+            raise translated_error(UpdateFailed, "unreadable_data") from err
 
     def _map_remote(
         self,
@@ -554,7 +555,7 @@ class ExavizDataUpdateCoordinator(DataUpdateCoordinator):
         # the port count keeps its last non-zero value.
         total = remote.map_total_ports(board) or self.total_poe_ports
         if not ports or not total:
-            raise UpdateFailed("the board is starting; no PoE ports yet")
+            raise translated_error(UpdateFailed, "no_ports_yet")
         interceptor = self.board_type == BoardType.INTERCEPTOR
         label = "Add-on PoE" if interceptor else "Onboard PoE"
         for port in ports:

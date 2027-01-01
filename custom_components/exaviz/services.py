@@ -13,6 +13,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
+from .utils import translated_error
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -112,14 +113,17 @@ def _require_exaviz_port(hass: HomeAssistant, entity_id: str) -> None:
     skip a missing or unavailable entity quietly."""
     state = hass.states.get(entity_id)
     if state is None:
-        raise ServiceValidationError(f"{entity_id} does not exist")
+        raise translated_error(
+            ServiceValidationError, "entity_not_found", entity_id=entity_id
+        )
     entry = er.async_get(hass).async_get(entity_id)
     if entry is None or entry.platform != DOMAIN:
-        raise ServiceValidationError(f"{entity_id} is not an Exaviz PoE port")
+        raise translated_error(
+            ServiceValidationError, "not_an_exaviz_port", entity_id=entity_id
+        )
     if state.state == STATE_UNAVAILABLE:
-        raise HomeAssistantError(
-            f"{entity_id} is unavailable (read-only pairing, add-on board port, "
-            "or the board is not answering)"
+        raise translated_error(
+            HomeAssistantError, "entity_unavailable", entity_id=entity_id
         )
 
 
