@@ -333,6 +333,16 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
                     )
         self._check_power = False
 
+    async def _link_up_after_cancel(self, interface: str) -> None:
+        """Leave the link up too: the switch reads a downed link as "off"."""
+        try:
+            for _ in range(2):  # a failed run is logged there
+                if await ExavizPoEPortSwitch._run_ip_link(interface, "up"):
+                    break
+        except HomeAssistantError as err:
+            # The cancel stays the outcome.
+            _LOGGER.error("Reset of port %s was cancelled: %s", interface, err)
+
     async def _power_cycle_onboard_port(self) -> None:
         """Power-cycle the port, holding it against switch actions.
 
@@ -421,20 +431,14 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
             await asyncio.sleep(RESET_POWER_OFF_SECONDS)
             link_up = await ExavizPoEPortSwitch._run_ip_link(interface, "up")
         except asyncio.CancelledError:
-            # Shutdown cancelled the wait. Power first, so a stuck `ip link`
-            # cannot keep the port off; then leave the link up too (the switch
-            # reads a downed link as "off"). The caller reads the power back
-            # after that; if the writes failed, that comes first. A write that
-            # will not stop raises, and nothing follows it.
-            if not await self._send_enable_port(pse_num, pse_port):
-                await self._check_power_after_cancel()
-            try:
-                for _ in range(2):  # a failed run is logged there
-                    if await ExavizPoEPortSwitch._run_ip_link(interface, "up"):
-                        break
-            except HomeAssistantError as err:
-                # The cancel stays the outcome, so the power is still checked.
-                _LOGGER.error("Reset of port %s was cancelled: %s", interface, err)
+            # Shutdown cancelled the wait. Power first; a write that will not
+            # stop raises, and nothing follows it. Then check the power and
+            # bring the link up at the same time, so that neither waits for
+            # the other when one hangs: little time may be left.
+            await self._send_enable_port(pse_num, pse_port)
+            await asyncio.gather(
+                self._check_power_after_cancel(), self._link_up_after_cancel(interface)
+            )
             raise
         except Exception:
             # An `ip link` that would not stop. If the port stays off as

@@ -1255,9 +1255,9 @@ async def _watch_esp32_port(pse_num: int, port_num: int, enabled: bool) -> bool 
     try:
         async with asyncio.timeout(ESP32_READBACK_SECONDS):
             async for line in proc.stdout:
-                heard = True
                 if loop.time() - started < ESP32_READBACK_STALE_SECONDS:
                     continue
+                heard = True  # old text does not show that it still runs
                 port = _parse_esp32_line(line.decode(errors="ignore"))
                 if not port or (port["pse_num"], port["port_num"]) != (pse_num, port_num):
                     continue
