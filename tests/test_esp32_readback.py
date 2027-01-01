@@ -489,6 +489,32 @@ async def test_reset_cancelled_with_a_turn_on_that_will_not_stop_sends_nothing_m
     assert port.calls == [*OFF_STEP, "link down", "link up", *ON_STEP[:2]]
 
 
+@pytest.mark.parametrize("failures", [1, 99])
+@pytest.mark.asyncio
+async def test_reset_cancelled_with_a_failed_link_up_tries_it_once_more(failures):
+    """A link left down shows as off, also after a restart."""
+    port, down, left = Port(), asyncio.Event(), [failures]
+
+    async def link(_interface: str, action: str) -> bool:
+        port.calls.append(f"link {action}")
+        if action == "down":
+            down.set()
+            await asyncio.Event().wait()
+        left[0] -= 1
+        return left[0] < 0
+
+    port.link = link
+    with port.patched():
+        cycle = asyncio.ensure_future(_button()._power_cycle_onboard_port())
+        await asyncio.wait_for(down.wait(), 5)
+        cycle.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(cycle, 5)
+    assert port.calls == [
+        *OFF_STEP, "link down", *ON_STEP[:2], "link up", "link up", "read back",
+    ]
+
+
 @pytest.mark.asyncio
 async def test_reset_cancelled_again_in_its_turn_on_still_checks_the_power():
     """The stop cancels a stuck reset, and final shutdown may cancel it again."""
@@ -647,4 +673,5 @@ async def test_reset_cancelled_while_checking_the_power_leaves_it_on():
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await cycle
+    assert port.calls == RESET  # the read-back that was cancelled is done again
     assert port.enabled

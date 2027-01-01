@@ -423,7 +423,9 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
             # follows it.
             await self._send_enable_port(pse_num, pse_port)
             try:
-                await ExavizPoEPortSwitch._run_ip_link(interface, "up")
+                for _ in range(2):  # a failed run is logged there
+                    if await ExavizPoEPortSwitch._run_ip_link(interface, "up"):
+                        break
             except HomeAssistantError as err:
                 # The cancel stays the outcome, so the power is still checked.
                 _LOGGER.error("Reset of port %s was cancelled: %s", interface, err)
