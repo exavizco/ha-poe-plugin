@@ -31,6 +31,8 @@ PARALLEL_UPDATES = 1
 
 # How long a reset keeps the port's power off.
 RESET_POWER_OFF_SECONDS = 3
+# How long a cancelled reset waits before it sends the turn-on once more.
+RESET_RETRY_SECONDS = 1
 
 # How long Home Assistant's stop, or an unload of the entry, waits for a
 # running reset, and then for a stuck one to turn the port back on once
@@ -39,8 +41,9 @@ RESET_POWER_OFF_SECONDS = 3
 # or two seconds, capped at 15 s) and `ip link` runs, which normally return
 # at once. A reset whose `ip link` steps hang (each capped at 14 s, plus a
 # wait for the port's turn) can outlast the first wait; it is then
-# cancelled, and its cancel path turns the power on before any `ip link`,
-# and reads the port back after it.
+# cancelled, and its cancel path turns the power on before any `ip link`
+# and once more next to it. Both turn-ons fit in the second wait also when
+# every write has to be killed (7 s each); reading back only adds to the log.
 # A reset can first wait for a switch action or an earlier reset on the
 # same port; one still waiting when the first wait ends is cancelled before
 # it has cut the power, and sends nothing.
@@ -293,7 +296,7 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
             writes_left -= 1
         if not sent:
             _LOGGER.error(
-                "Could not turn port poe%d back on: the write failed",
+                "The write to turn port poe%d back on failed",
                 self._port_number,
             )
         if cancel is not None:
@@ -311,26 +314,27 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
             )
 
     async def _check_power_after_cancel(self) -> None:
-        """Read the port back after a cancelled cycle; unless it is on, try again.
+        """Send enable-port once more after a cancelled cycle, then read it back.
 
-        Nobody awaits a cancelled cycle, so here only a port that reads as on
-        counts: a state that cannot be read gets another try, and then an
-        error in the log. On a port that is on, enable-port changes nothing.
+        Sent without a look first: on a port that is on it changes nothing,
+        and a read can take longer than the stop waits. Nobody awaits a
+        cancelled cycle, so a port that does not read as on is logged.
         """
         pse_num, pse_port = ExavizPoEPortSwitch._linux_port_to_esp32(
             self._port_number
         )
-        if not await esp32_port_confirms(pse_num, pse_port, True, False):
-            try:
-                await self._send_enable_port(pse_num, pse_port)
-            except HomeAssistantError as err:
-                _LOGGER.error("Could not turn port poe%d back on: %s", self._port_number, err)
-            else:
-                if not await esp32_port_confirms(pse_num, pse_port, True, False):
-                    _LOGGER.error(
-                        "Port poe%d may still be off after a cancelled reset",
-                        self._port_number,
-                    )
+        # Not right behind the first two: what lost those may be over.
+        await asyncio.sleep(RESET_RETRY_SECONDS)
+        try:
+            await self._send_enable_port(pse_num, pse_port)
+        except HomeAssistantError as err:
+            _LOGGER.error("Could not turn port poe%d back on: %s", self._port_number, err)
+        else:
+            if not await esp32_port_confirms(pse_num, pse_port, True, False):
+                _LOGGER.error(
+                    "Port poe%d may still be off after a cancelled reset",
+                    self._port_number,
+                )
         self._check_power = False
 
     async def _link_up_after_cancel(self, interface: str) -> None:

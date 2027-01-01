@@ -279,6 +279,7 @@ class Port:
              patch.object(ExavizPoEPortSwitch, "_run_ip_link", side_effect=self.link), \
              patch.object(switch_module, "esp32_port_confirms", self.confirms), \
              patch("custom_components.exaviz.button.esp32_port_confirms", self.confirms), \
+             patch("custom_components.exaviz.button.RESET_RETRY_SECONDS", 0), \
              patch("custom_components.exaviz.button.RESET_POWER_OFF_SECONDS", 0):
             yield
 
@@ -357,7 +358,7 @@ async def test_reset_cancelled_while_reading_back_turns_the_port_on():
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await cycle
-    assert port.calls == ["disable-port 1 0", *ON_STEP]
+    assert port.calls == ["disable-port 1 0", *ON_STEP[:2], *ON_STEP]
     assert port.enabled
 
 
@@ -399,14 +400,14 @@ async def test_reset_cancelled_with_a_lost_command_and_a_stuck_link():
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await cycle
-    assert port.calls == [*OFF_STEP, "link down", *ON_STEP, "link up"]
+    assert port.calls == [*OFF_STEP, "link down", *ON_STEP[:2], "link up", *ON_STEP]
     assert port.enabled
 
 
 @pytest.mark.parametrize("stage", ["disable", "read off", "link down", "read on"])
 @pytest.mark.parametrize("lost", [2, 99], ids=["both-lost", "all-lost"])
 @pytest.mark.asyncio
-async def test_reset_cancelled_with_both_turn_ons_lost_reads_back_and_retries(
+async def test_reset_cancelled_with_both_turn_ons_lost_sends_them_again(
     stage, lost, caplog
 ):
     """At every step: a port still off is turned on again, or that is logged."""
@@ -434,14 +435,15 @@ async def test_reset_cancelled_with_both_turn_ons_lost_reads_back_and_retries(
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(cycle, 5)
-    assert _power_calls(port)[-4:] == ["read back", *ON_STEP]
+    assert port.calls.count(ON_STEP[0]) == 4
+    assert _power_calls(port)[-3:] == ON_STEP
     assert port.enabled is (lost == 2)
     assert ("poe0 may still be off" in caplog.text) is (lost == 99)
 
 
 @pytest.mark.parametrize("failed_writes", [0, 1, 2, 99])
 @pytest.mark.asyncio
-async def test_reset_cancelled_with_an_unknown_state_turns_on_again(
+async def test_reset_cancelled_with_an_unknown_state_logs_it(
     failed_writes, caplog
 ):
     """A state that cannot be read does not count as on, also when the writes
@@ -471,7 +473,7 @@ async def test_reset_cancelled_with_an_unknown_state_turns_on_again(
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(cycle, 5)
-    assert _power_calls(port) == [*OFF_STEP, *ON_STEP, *ON_STEP]
+    assert _power_calls(port) == [*OFF_STEP, *ON_STEP[:2], *ON_STEP]
     assert port.calls.count("link up") == 1
     assert port.enabled is (failed_writes < 99)
     assert "poe0 may still be off" in caplog.text
@@ -523,7 +525,9 @@ async def test_reset_cancelled_with_a_failed_link_up_tries_it_once_more(failures
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(cycle, 5)
-    assert port.calls == [*OFF_STEP, "link down", *ON_STEP, "link up", "link up"]
+    assert port.calls == [
+        *OFF_STEP, "link down", *ON_STEP[:2], "link up", "link up", *ON_STEP,
+    ]
 
 
 @pytest.mark.asyncio
@@ -549,12 +553,13 @@ async def test_reset_cancelled_with_a_hanging_link_up_still_retries_the_power():
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(cycle, 5)
-    assert _power_calls(port) == [*OFF_STEP, *ON_STEP, *ON_STEP]
+    assert _power_calls(port) == [*OFF_STEP, *ON_STEP[:2], *ON_STEP]
 
 
 @pytest.mark.asyncio
 async def test_reset_cancelled_with_a_hanging_read_back_still_brings_the_link_up():
-    """And a second cancel, which ends that read-back, starts it again."""
+    """And the turn-on went out twice before it. A second cancel, which ends
+    that read-back, starts over."""
     port, down, up, reading = Port("enable-port", times=2), *(asyncio.Event() for _ in range(3))
     confirms = port.confirms
 
@@ -578,11 +583,12 @@ async def test_reset_cancelled_with_a_hanging_read_back_still_brings_the_link_up
         await asyncio.wait_for(down.wait(), 5)
         cycle.cancel()
         await asyncio.wait_for(up.wait(), 5)
-        assert reading.is_set() and not cycle.done()
+        await asyncio.wait_for(reading.wait(), 5)
+        assert port.enabled and not cycle.done()
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(cycle, 5)
-    assert _power_calls(port)[-4:] == ["read back", *ON_STEP]
+    assert _power_calls(port) == [*OFF_STEP, *ON_STEP[:2] * 2, *ON_STEP]
     assert port.enabled
 
 
@@ -608,7 +614,7 @@ async def test_reset_cancelled_again_in_its_turn_on_still_checks_the_power():
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(cycle, 5)
     assert port.calls == [
-        *OFF_STEP, "link down", "link up", *ON_STEP[:2], "read back", *ON_STEP,
+        *OFF_STEP, "link down", "link up", *ON_STEP[:2], *ON_STEP,
     ]
     assert port.enabled
 
@@ -746,5 +752,6 @@ async def test_reset_cancelled_while_checking_the_power_leaves_it_on():
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await cycle
-    assert port.calls == RESET  # the read-back that was cancelled is done again
+    # The read-back that was cancelled is done again, after another turn-on.
+    assert port.calls == [*RESET[:-1], *ON_STEP]
     assert port.enabled

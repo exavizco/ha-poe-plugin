@@ -105,6 +105,7 @@ async def _patched(hardware: SlowLinkHardware, stop_wait: float | None = None):
     stack.enter_context(
         patch("custom_components.exaviz.button.RESET_POWER_OFF_SECONDS", 0)
     )
+    stack.enter_context(patch("custom_components.exaviz.button.RESET_RETRY_SECONDS", 0))
     if stop_wait is not None:
         stack.enter_context(
             patch("custom_components.exaviz.button.RESET_STOP_WAIT_SECONDS", stop_wait)
@@ -254,10 +255,11 @@ async def test_stop_turns_power_back_on_for_a_hung_reset(hass, caplog):
         assert time.monotonic() - started < 10
         assert hardware.calls == [
             "disable-port 1 1", "poe1 down", "enable-port 1 1", "enable-port 1 1", "poe1 up",
+            "enable-port 1 1", "enable-port 1 1",  # once more, in case both were lost
         ]
         # Turned on while the stop waited for the listener, not in the
         # last stage's 0.1 s.
-        assert stage_at_power_on == [CoreState.stopping] * 2
+        assert stage_at_power_on == [CoreState.stopping] * 4
         assert "Reset of PoE port onboard:1 is stuck" in caplog.text
 
         # The cycle is still stuck in `ip link up`, with the power on. At
@@ -298,6 +300,7 @@ async def test_unload_turns_power_back_on_for_a_hung_reset(hass, caplog):
         assert entry.state is ConfigEntryState.NOT_LOADED
         assert hardware.calls == [
             "disable-port 1 1", "poe1 down", "enable-port 1 1", "enable-port 1 1", "poe1 up",
+            "enable-port 1 1", "enable-port 1 1",  # once more, in case both were lost
         ]
         assert "Reset of PoE port onboard:1 is stuck" in caplog.text
         assert "did not complete in time" not in caplog.text
@@ -368,6 +371,7 @@ async def test_stop_during_an_unload_cancels_a_hung_reset_once(hass, caplog):
 
         assert hardware.calls == [
             "disable-port 1 1", "poe1 down", "enable-port 1 1", "enable-port 1 1", "poe1 up",
+            "enable-port 1 1", "enable-port 1 1",  # once more, in case both were lost
         ]
         assert caplog.text.count("Reset of PoE port onboard:1 is stuck") == 1
 
@@ -432,9 +436,10 @@ async def test_stop_turns_power_back_on_for_a_hung_reset_with_another_queued(has
 
         assert hardware.calls == [
             "disable-port 1 1", "poe1 down", "enable-port 1 1", "enable-port 1 1", "poe1 up",
+            "enable-port 1 1", "enable-port 1 1",  # once more, in case both were lost
         ]
         # Turned on while the stop waited, not by the last stage's cancel.
-        assert stage_at_power_on == [CoreState.stopping] * 2
+        assert stage_at_power_on == [CoreState.stopping] * 4
         # The older cycle is still stuck in `ip link up`, with the power on.
         stuck = _reset_cycles()
         assert len(stuck) == 1
