@@ -617,10 +617,12 @@ async def test_a_failed_write_with_an_unknown_state_is_a_failure(tmp_path):
         assert await esp32_port_confirms(1, 0, True, False) is False
 
 
+@pytest.mark.parametrize("readable", [True, False])
 @pytest.mark.parametrize("failing", [2, 3], ids=["first", "second"])
 @pytest.mark.asyncio
-async def test_reset_with_one_failed_turn_on_write_succeeds(failing):
+async def test_reset_with_one_failed_turn_on_write_succeeds(failing, readable):
     port, writes = Port(), []
+    port.readable = readable
     send = port.send
 
     async def one_enable_fails(command: str) -> bool:
