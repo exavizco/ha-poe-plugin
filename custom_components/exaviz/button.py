@@ -86,10 +86,10 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
             entity_name_suffix="Reset",
         )
         self._cycles: set[asyncio.Task] = set()
-        # Once the running cycle has started to send disable-port: whether
-        # its enable-port was written. None before that, and after a write
-        # that will not stop, which nothing may follow.
-        self._turned_on: bool | None = None
+        # Whether a cancel of the running cycle has to check the power: from
+        # the disable-port on, until checked. Not after a write that will not
+        # stop, which nothing may follow.
+        self._check_power = False
         # The stop and an unload can both wait; only one cancels.
         self._finishing = asyncio.Lock()
 
@@ -288,10 +288,9 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
                 _LOGGER.error(
                     "Could not turn port poe%d back on: %s", self._port_number, err
                 )
-                self._turned_on = None
+                self._check_power = False
                 raise cancel
             writes_left -= 1
-        self._turned_on = sent
         if not sent:
             _LOGGER.error(
                 "Could not turn port poe%d back on: the write failed",
@@ -311,22 +310,28 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
                 port=f"poe{self._port_number}",
             )
 
-    async def _check_power_after_cancel(self, turned_on: bool) -> None:
-        """Read the port back after a cancelled cycle; if it is off, try again.
+    async def _check_power_after_cancel(self) -> None:
+        """Read the port back after a cancelled cycle; unless it is on, try again.
 
-        The cycle's cancel path has sent enable-port and brought the link up
-        by now, so a further cancel here takes nothing away. A port that
-        stays off is logged: nobody awaits a cancelled cycle.
+        Nobody awaits a cancelled cycle, so here only a port that reads as on
+        counts: a state that cannot be read gets another try, and then an
+        error in the log. On a port that is on, enable-port changes nothing.
         """
         pse_num, pse_port = ExavizPoEPortSwitch._linux_port_to_esp32(
             self._port_number
         )
-        try:
-            if await esp32_port_confirms(pse_num, pse_port, True, turned_on):
-                return
-            await self._restore_power(pse_num, pse_port)
-        except HomeAssistantError as err:
-            _LOGGER.error("Reset of port poe%d was cancelled: %s", self._port_number, err)
+        if not await esp32_port_confirms(pse_num, pse_port, True, False):
+            try:
+                await self._send_enable_port(pse_num, pse_port)
+            except HomeAssistantError as err:
+                _LOGGER.error("Could not turn port poe%d back on: %s", self._port_number, err)
+            else:
+                if not await esp32_port_confirms(pse_num, pse_port, True, False):
+                    _LOGGER.error(
+                        "Port poe%d may still be off after a cancelled reset",
+                        self._port_number,
+                    )
+        self._check_power = False
 
     async def _power_cycle_onboard_port(self) -> None:
         """Power-cycle the port, holding it against switch actions.
@@ -336,12 +341,12 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
         the settle is not undone when the cycle turns the port back on.
         """
         async with _port_action_lock(f"poe{self._port_number}"):
-            self._turned_on = None
+            self._check_power = False
             try:
                 await self._power_cycle_onboard_port_alone()
             except asyncio.CancelledError:
-                if self._turned_on is not None:
-                    await self._check_power_after_cancel(self._turned_on)
+                if self._check_power:
+                    await self._check_power_after_cancel()
                 raise
 
     async def _power_cycle_onboard_port_alone(self) -> None:
@@ -370,7 +375,7 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
                 raise translated_error(
                     HomeAssistantError, "reset_ip_link_not_ended", port=interface
                 )
-            self._turned_on = False
+            self._check_power = True
             try:
                 disabled = await ExavizPoEPortSwitch._send_esp32_command(
                     f"disable-port {pse_num} {pse_port}"
@@ -419,9 +424,10 @@ class ExavizPoEPortResetButton(ExavizPoEBaseEntity, ButtonEntity):
             # Shutdown cancelled the wait. Power first, so a stuck `ip link`
             # cannot keep the port off; then leave the link up too (the switch
             # reads a downed link as "off"). The caller reads the power back
-            # after that. A write that will not stop raises, and nothing
-            # follows it.
-            await self._send_enable_port(pse_num, pse_port)
+            # after that; if the writes failed, that comes first. A write that
+            # will not stop raises, and nothing follows it.
+            if not await self._send_enable_port(pse_num, pse_port):
+                await self._check_power_after_cancel()
             try:
                 for _ in range(2):  # a failed run is logged there
                     if await ExavizPoEPortSwitch._run_ip_link(interface, "up"):

@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
@@ -92,6 +92,13 @@ async def _patched(hardware: SlowLinkHardware, stop_wait: float | None = None):
     )
     stack.enter_context(
         patch.object(ExavizPoEPortSwitch, "_run_ip_link", side_effect=hardware.link)
+    )
+    # The port acts on every command (read-backs: tests/test_esp32_readback.py).
+    stack.enter_context(
+        patch(
+            "custom_components.exaviz.button.esp32_port_confirms",
+            AsyncMock(return_value=True),
+        )
     )
     # The 3 s wait with the power off, kept short. Patched on the button
     # module's own name for the sleep, not on asyncio.

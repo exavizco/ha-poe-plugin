@@ -423,15 +423,17 @@ async def test_reset_cancelled_with_both_turn_ons_lost_reads_back_and_retries(
             await asyncio.wait_for(cycle, 5)
     assert port.calls[-4:] == ["read back", *ON_STEP]
     assert port.enabled is (lost == 2)
-    assert ("did not turn port poe0 back on" in caplog.text) is (lost == 99)
+    assert ("poe0 may still be off" in caplog.text) is (lost == 99)
 
 
-@pytest.mark.parametrize("failed_writes", [2, 99], ids=["two-fail", "all-fail"])
+@pytest.mark.parametrize("failed_writes", [0, 1, 2, 99])
 @pytest.mark.asyncio
-async def test_reset_cancelled_with_failed_writes_and_an_unknown_state_retries(
+async def test_reset_cancelled_with_an_unknown_state_turns_on_again(
     failed_writes, caplog
 ):
-    """A state that cannot be read does not count as on."""
+    """A state that cannot be read does not count as on, also when the writes
+    went through: that does not say that the controller acted. With both
+    writes failed this comes before the link, whose steps can take long."""
     port, down = Port(), asyncio.Event()
     port.readable = False
     send, failures = port.send, [failed_writes]
@@ -457,11 +459,13 @@ async def test_reset_cancelled_with_failed_writes_and_an_unknown_state_retries(
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(cycle, 5)
+    checked = ["read back", *ON_STEP]
     assert port.calls == [
-        *OFF_STEP, "link down", *ON_STEP[:2], "link up", "read back", *ON_STEP,
+        *OFF_STEP, "link down", *ON_STEP[:2],
+        *([*checked, "link up"] if failed_writes >= 2 else ["link up", *checked]),
     ]
-    assert port.enabled is (failed_writes == 2)
-    assert ("did not turn port poe0 back on" in caplog.text) is (failed_writes == 99)
+    assert port.enabled is (failed_writes < 99)
+    assert "poe0 may still be off" in caplog.text
 
 
 @pytest.mark.asyncio
@@ -562,7 +566,7 @@ async def test_reset_cancelled_before_it_cut_the_power_sends_nothing():
         await asyncio.Event().wait()
 
     button = _button()
-    button._turned_on = True  # left by an earlier cycle
+    button._check_power = True  # left by an earlier cycle
     with port.patched(), patch("custom_components.exaviz.button._ip_link_blocked", blocked):
         cycle = asyncio.ensure_future(button._power_cycle_onboard_port())
         await asyncio.wait_for(checking.wait(), 5)

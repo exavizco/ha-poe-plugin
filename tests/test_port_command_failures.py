@@ -70,6 +70,13 @@ def _patch_switch(esp32: dict[str, bool], link: dict[str, bool]):
     )
 
 
+def _port_reads_as_asked():
+    """The read-back after a command (its own tests: test_esp32_readback.py)."""
+    return patch.object(
+        button_module, "esp32_port_confirms", AsyncMock(return_value=True)
+    )
+
+
 def _proc(returncode: int) -> MagicMock:
     proc = MagicMock()
     proc.communicate = AsyncMock(return_value=(b"", b"boom"))
@@ -398,7 +405,8 @@ async def test_cycle_task_cancelled_at_shutdown_still_turns_the_port_on(cancel_a
         reached.set()
         await asyncio.Event().wait()
 
-    with patch.object(ExavizPoEPortSwitch, "_send_esp32_command", side_effect=send), \
+    with _port_reads_as_asked(), \
+         patch.object(ExavizPoEPortSwitch, "_send_esp32_command", side_effect=send), \
          patch.object(ExavizPoEPortSwitch, "_run_ip_link", side_effect=link), \
          patch_module_asyncio(button_module, sleep=settle):
         cycle = asyncio.create_task(button._power_cycle_onboard_port())
@@ -465,7 +473,8 @@ async def test_cancel_during_the_restore_write_resends_it(resend_result, caplog)
     async def settle(delay):
         return None
 
-    with patch.object(ExavizPoEPortSwitch, "_send_esp32_command", side_effect=send), \
+    with _port_reads_as_asked(), \
+         patch.object(ExavizPoEPortSwitch, "_send_esp32_command", side_effect=send), \
          patch.object(ExavizPoEPortSwitch, "_run_ip_link", side_effect=link), \
          patch_module_asyncio(button_module, sleep=settle):
         cycle = asyncio.create_task(button._power_cycle_onboard_port())
@@ -473,9 +482,8 @@ async def test_cancel_during_the_restore_write_resends_it(resend_result, caplog)
         cycle.cancel()
         with pytest.raises(asyncio.CancelledError):
             await cycle
-    # The killed write, then both commands (or up to the one that will not
-    # stop). Both once more if they failed: nothing here tells the port's state.
-    resent = {"raises": 1, "ok": 2, "false": 4}[resend_result]
+    # The killed write, then both commands (or up to the one that will not stop).
+    resent = 1 if resend_result == "raises" else 2
     assert calls == ["disable-port 1 0"] + ["enable-port 1 0"] * (1 + resent)
     assert ("Could not turn port poe0 back on" in caplog.text) is (resend_result != "ok")
 
@@ -532,7 +540,8 @@ async def test_cycle_cancelled_during_the_settle_turns_power_on_then_the_link():
         in_settle.set()
         await asyncio.Event().wait()
 
-    with patch.object(ExavizPoEPortSwitch, "_send_esp32_command", side_effect=send), \
+    with _port_reads_as_asked(), \
+         patch.object(ExavizPoEPortSwitch, "_send_esp32_command", side_effect=send), \
          patch.object(ExavizPoEPortSwitch, "_run_ip_link", side_effect=link), \
          patch_module_asyncio(button_module, sleep=settle):
         cycle = asyncio.create_task(button._power_cycle_onboard_port())
@@ -656,7 +665,8 @@ async def test_cancel_during_the_restore_write_with_the_real_write_path(tmp_path
     async def settle(delay):
         return None
 
-    with patch.object(switch_module, "_PSE_DEVICE_PATHS", [device]), \
+    with _port_reads_as_asked(), \
+         patch.object(switch_module, "_PSE_DEVICE_PATHS", [device]), \
          patch_module_asyncio(switch_module, create_subprocess_exec=AsyncMock(side_effect=exec_)), \
          patch.object(ExavizPoEPortSwitch, "_run_ip_link", side_effect=link), \
          patch_module_asyncio(button_module, sleep=settle):
@@ -762,7 +772,8 @@ async def test_reset_cancelled_in_a_hung_link_down_brings_the_link_up_after_it_e
 ):
     """When SIGTERM (through sudo) does end the stuck `down`, the cancel path
     turns the power on and then runs `ip link up`, after the `down` ended."""
-    with _reset_with_hung_link(tmp_path, ignore_term=False) as (button, hung, sent):
+    with _port_reads_as_asked(), \
+         _reset_with_hung_link(tmp_path, ignore_term=False) as (button, hung, sent):
         cycle = asyncio.ensure_future(button._power_cycle_onboard_port())
         await _within(lambda: hung.ip_pids)
         cycle.cancel()
